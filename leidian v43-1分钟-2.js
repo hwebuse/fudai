@@ -2,7 +2,7 @@
 
 /**
  * ============================================================================
- * 抖音福袋助手 · 雷电模拟器版 v43-1分钟-2（极速「验」校时 / 验完即回主循环）
+ * 抖音福袋助手 · 雷电模拟器版 v43-1分钟-2（v2.1：掉出直播间经「我→关注→直播中」回列表）
  * ============================================================================
  *
  * 基于 v43 全部实机视觉识别、雷电 1080x1920 防误触、弹窗读秒与下播脱困底座重构调度：
@@ -900,6 +900,7 @@ const FEED_WORDS = ["热点", "经验", "推荐", "关注", "精选", "热门", 
     //   白白耗掉 14:11~14:14 三分钟。这些都是 2~4 个纯中文，正好绕过「纯品牌名放行」。
     // 【v30】拦截图文/图集/合集/作品等推荐流卡片标签（防「图集」混入房间表）
     "图集", "图文", "合集", "作品", "动态", "视频", "专栏", "热榜",
+    "添加好友", "编辑主页", "互关", "粉丝指数", "有更新", "有上新", "正在直播", "我的关注",
     "团购", "小黄车", "购物袋", "橱窗", "优惠券", "领券", "抢购", "秒杀", "预售", "专场",
     "榜单", "排行", "更多", "展开", "收起", "客服", "举报", "分享"];
 
@@ -4536,9 +4537,9 @@ function ensureLiveList() {
         pauseSleep(450);
         if (isLiveList()) return true;
     }
-    if (feedUiHit(true)) {
-        log("识别到推荐/关注流（不是直播间、也不是正在直播列表）→ 走自救流程");
-        if (recoverToLiveList("ensureLiveList 发现推荐/关注流")) return true;
+    if (feedUiHit(true) || isProfilePage(false) || isFollowListPage(false) || hasMainBottomMeTab(false)) {
+        log("识别到主页/推荐/我/关注页（不是正在直播列表）→ 走自救流程");
+        if (recoverToLiveList("ensureLiveList 经我→关注→直播中")) return true;
         return false;
     }
     if (readTitle() && liveRoomUiHit()) {
@@ -4546,7 +4547,7 @@ function ensureLiveList() {
         return false;
     }
     if (Date.now() - lastBackNavAt < 4500) {
-        log("距上次返回不足 4.5 秒，防连按退到推荐流 → 改试点击顶部「关注/直播」入口");
+        log("距上次返回不足 4.5 秒，防连按退到推荐流 → 改走自救路径回列表");
         if (recoverToLiveList("防连按返回兜底")) return true;
         return false;
     }
@@ -4558,18 +4559,8 @@ function ensureLiveList() {
     lastListChkAt = 0;
     if (isLiveList()) return true;
     if (readTitle() && liveRoomUiHit()) return false;
-    if (feedUiHit(true)) return recoverToLiveList("返回后落在推荐/关注流");
-    if (tapLiveEntry()) {
-        pauseSleep(1400);
-        if (isLiveList()) return true;
-    }
-    if (tapFollowTab()) {
-        pauseSleep(1200);
-        if (isLiveList()) return true;
-        if (tapLiveEntry()) {
-            pauseSleep(1400);
-            if (isLiveList()) return true;
-        }
+    if (feedUiHit(true) || isProfilePage(false) || isFollowListPage(false) || hasMainBottomMeTab(false)) {
+        return recoverToLiveList("返回后落在主页/我/关注页");
     }
     return false;
 }
@@ -6258,6 +6249,226 @@ function tapLiveEntry() {
     return false;
 }
 
+function hasMainBottomMeTab(allowOcr) {
+    try {
+        let y1 = Math.floor(H * 0.90);
+        let me = text("我").boundsInside(Math.floor(W * 0.76), y1, W, H).findOnce() ||
+            desc("我").boundsInside(Math.floor(W * 0.76), y1, W, H).findOnce();
+        let home = text("首页").boundsInside(0, y1, Math.floor(W * 0.35), H).findOnce() ||
+            desc("首页").boundsInside(0, y1, Math.floor(W * 0.35), H).findOnce() ||
+            text("消息").boundsInside(Math.floor(W * 0.55), y1, Math.floor(W * 0.85), H).findOnce() ||
+            desc("消息").boundsInside(Math.floor(W * 0.55), y1, Math.floor(W * 0.85), H).findOnce();
+        if (me && home) return true;
+    } catch (e) { }
+    if (!allowOcr) return false;
+    try {
+        let items = ocrRegion(0, Math.floor(H * 0.92), W, Math.floor(H * 0.08), 1.0);
+        let hasMeRight = false, hasBarLeft = false;
+        for (let i = 0; i < items.length; i++) {
+            let t = String(items[i].text || "");
+            if (t === "我" && items[i].x >= W * 0.78) hasMeRight = true;
+            if (t.indexOf("首页") !== -1 || t.indexOf("消息") !== -1 || t.indexOf("朋友") !== -1) hasBarLeft = true;
+        }
+        if (hasMeRight && hasBarLeft) return true;
+    } catch (e) { }
+    return false;
+}
+
+function isProfilePage(allowOcr) {
+    try {
+        if (textContains("编辑主页").boundsInside(0, Math.floor(H * 0.25), W, Math.floor(H * 0.55)).findOnce()) return true;
+        if (textContains("抖音号").boundsInside(0, Math.floor(H * 0.14), W, Math.floor(H * 0.35)).findOnce()) return true;
+        let hasF = text("粉丝").boundsInside(0, Math.floor(H * 0.30), W, Math.floor(H * 0.46)).findOnce();
+        let hasG = text("关注").boundsInside(0, Math.floor(H * 0.30), W, Math.floor(H * 0.46)).findOnce();
+        if (hasF && hasG) return true;
+    } catch (e) { }
+    if (!allowOcr) return false;
+    try {
+        let items = ocrRegion(0, Math.floor(H * 0.20), W, Math.floor(H * 0.38), 1.0);
+        let full = "";
+        for (let i = 0; i < items.length; i++) full += (items[i].text || "") + " ";
+        if (full.indexOf("编辑主页") !== -1 || full.indexOf("抖音号") !== -1) return true;
+        if (full.indexOf("获赞") !== -1 && full.indexOf("关注") !== -1 && full.indexOf("粉丝") !== -1) return true;
+        if (full.indexOf("我的订单") !== -1 && full.indexOf("观看历史") !== -1) return true;
+    } catch (e) { }
+    return false;
+}
+
+function isFollowListPage(allowOcr) {
+    try {
+        if (textContains("搜索用户备注").boundsInside(0, Math.floor(H * 0.08), W, Math.floor(H * 0.25)).findOnce()) return true;
+        if (textContains("我的关注").boundsInside(0, Math.floor(H * 0.40), W, Math.floor(H * 0.65)).findOnce()) return true;
+        let hasUg = textContains("有更新").boundsInside(0, Math.floor(H * 0.18), Math.floor(W * 0.45), Math.floor(H * 0.36)).findOnce();
+        let hasZb = textContains("直播中").boundsInside(Math.floor(W * 0.18), Math.floor(H * 0.18), Math.floor(W * 0.65), Math.floor(H * 0.36)).findOnce();
+        if (hasUg && hasZb) return true;
+    } catch (e) { }
+    if (!allowOcr) return false;
+    try {
+        let items = ocrRegion(0, Math.floor(H * 0.03), W, Math.floor(H * 0.50), 1.0);
+        let full = "";
+        for (let i = 0; i < items.length; i++) full += (items[i].text || "") + " ";
+        if (full.indexOf("搜索用户备注") !== -1 || full.indexOf("我的关注") !== -1) return true;
+        if (full.indexOf("互关") !== -1 && full.indexOf("粉丝指数") !== -1) return true;
+        if (full.indexOf("有更新") !== -1 && full.indexOf("直播中") !== -1) return true;
+    } catch (e) { }
+    return false;
+}
+
+function tapBottomMeTab() {
+    try {
+        let y1 = Math.floor(H * 0.90);
+        let me = text("我").boundsInside(Math.floor(W * 0.76), y1, W, H).findOnce() ||
+            desc("我").boundsInside(Math.floor(W * 0.76), y1, W, H).findOnce();
+        if (me) {
+            let b = me.bounds();
+            log("[自救] 节点点右下角「我」（x=" + Math.round(b.centerX() / W * 100) + "% y=" + Math.round(b.centerY() / H * 100) + "%）");
+            safeClick(b.centerX(), b.centerY(), 6, true);
+            lastBackNavAt = Date.now();
+            return true;
+        }
+        let items = ocrRegion(Math.floor(W * 0.76), Math.floor(H * 0.91), Math.floor(W * 0.24), Math.floor(H * 0.09), 1.0);
+        for (let i = 0; i < items.length; i++) {
+            if (String(items[i].text || "") === "我") {
+                log("[自救] OCR 点右下角「我」（x=" + Math.round(items[i].x / W * 100) + "% y=" + Math.round(items[i].y / H * 100) + "%）");
+                safeClick(items[i].x, items[i].y, 6, true);
+                lastBackNavAt = Date.now();
+                return true;
+            }
+        }
+        if (hasMainBottomMeTab(true) || feedUiHit(true)) {
+            let fx = Math.floor(W * 0.90), fy = Math.floor(H * 0.965);
+            log("[自救] 兜底点右下角「我」（x=90% y=96%）");
+            safeClick(fx, fy, 6, true);
+            lastBackNavAt = Date.now();
+            return true;
+        }
+    } catch (e) { }
+    return false;
+}
+
+function tapProfileFollowCount() {
+    try {
+        let nodes = className("android.widget.TextView")
+            .boundsInside(Math.floor(W * 0.24), Math.floor(H * 0.28), Math.floor(W * 0.56), Math.floor(H * 0.45)).find();
+        if (nodes && nodes.length) {
+            for (let i = 0; i < nodes.length; i++) {
+                let t = "";
+                try { t = String(nodes[i].text() || "").trim(); } catch (e2) { continue; }
+                if (t === "关注") {
+                    let b = nodes[i].bounds();
+                    let ty = Math.max(Math.floor(H * 0.31), b.centerY() - Math.floor(H * 0.012));
+                    log("[自救] 个人页节点点「关注」数位置（x=" + Math.round(b.centerX() / W * 100) + "% y=" + Math.round(ty / H * 100) + "%）");
+                    safeClick(b.centerX(), ty, 6, true);
+                    lastBackNavAt = Date.now();
+                    return true;
+                }
+            }
+        }
+        let items = ocrRegion(Math.floor(W * 0.24), Math.floor(H * 0.30), Math.floor(W * 0.32), Math.floor(H * 0.14), 1.0);
+        for (let i = 0; i < items.length; i++) {
+            let t = String(items[i].text || "");
+            if (t === "关注") {
+                let ty = Math.max(Math.floor(H * 0.31), items[i].y - Math.floor(H * 0.014));
+                log("[自救] 个人页 OCR 点「关注」数位置（x=" + Math.round(items[i].x / W * 100) + "% y=" + Math.round(ty / H * 100) + "%）");
+                safeClick(items[i].x, ty, 6, true);
+                lastBackNavAt = Date.now();
+                return true;
+            }
+        }
+        if (isProfilePage(true)) {
+            log("[自救] 个人页兜底点「关注」位置（x=39% y=37%）");
+            safeClick(Math.floor(W * 0.395), Math.floor(H * 0.372), 6, true);
+            lastBackNavAt = Date.now();
+            return true;
+        }
+    } catch (e) { }
+    return false;
+}
+
+function tapFollowLiveCard() {
+    try {
+        let n = textContains("直播中").boundsInside(Math.floor(W * 0.18), Math.floor(H * 0.17), Math.floor(W * 0.65), Math.floor(H * 0.37)).findOnce() ||
+            descContains("直播中").boundsInside(Math.floor(W * 0.18), Math.floor(H * 0.17), Math.floor(W * 0.65), Math.floor(H * 0.37)).findOnce();
+        if (n) {
+            let b = n.bounds();
+            let ty = Math.max(Math.floor(H * 0.22), b.centerY() - Math.floor(H * 0.010));
+            log("[自救] 关注页节点点「直播中」（x=" + Math.round(b.centerX() / W * 100) + "% y=" + Math.round(ty / H * 100) + "%）");
+            safeClick(b.centerX(), ty, 6, true);
+            lastBackNavAt = Date.now();
+            return true;
+        }
+        let items = ocrRegion(Math.floor(W * 0.15), Math.floor(H * 0.18), Math.floor(W * 0.52), Math.floor(H * 0.18), 1.0);
+        let sawMiddleOther = false;
+        for (let i = 0; i < items.length; i++) {
+            let t = String(items[i].text || "");
+            if (t.indexOf("直播中") !== -1) {
+                let ty = Math.max(Math.floor(H * 0.22), items[i].y - Math.floor(H * 0.012));
+                log("[自救] 关注页 OCR 点「" + t.slice(0, 8) + "」（x=" + Math.round(items[i].x / W * 100) + "% y=" + Math.round(ty / H * 100) + "%）");
+                safeClick(items[i].x, ty, 6, true);
+                lastBackNavAt = Date.now();
+                return true;
+            }
+            if ((t.indexOf("有上新") !== -1 || t.indexOf("有更新") !== -1) && items[i].x >= W * 0.28 && items[i].x <= W * 0.50) {
+                sawMiddleOther = true;
+            }
+        }
+        if (isFollowListPage(true) && !sawMiddleOther) {
+            log("[自救] 关注页兜底点「直播中」位（x=38% y=27%）");
+            safeClick(Math.floor(W * 0.38), Math.floor(H * 0.275), 6, true);
+            lastBackNavAt = Date.now();
+            return true;
+        }
+    } catch (e) { }
+    return false;
+}
+
+function _recoverViaMeToFollowLive() {
+    for (let step = 0; step < 5; step++) {
+        dropFrame();
+        lastFeedCheckAt = 0;
+        lastListChkAt = 0;
+        if (isLiveList()) {
+            log("[自救] 已进入图5「正在直播」关注列表");
+            return true;
+        }
+        if (isFollowListPage(true)) {
+            if (!tapFollowLiveCard()) {
+                log("[自救] 关注页未发现「直播中」入口（可能当前无关注主播开播）");
+                return false;
+            }
+            let t0 = Date.now();
+            while (Date.now() - t0 < 1800) {
+                pauseSleep(320);
+                if (isLiveList()) {
+                    log("[自救] 关注页点「直播中」→ 成功进入「正在直播」列表");
+                    return true;
+                }
+            }
+            continue;
+        }
+        if (isProfilePage(true)) {
+            if (!tapProfileFollowCount()) return false;
+            let t1 = Date.now();
+            while (Date.now() - t1 < 1800) {
+                pauseSleep(320);
+                if (isFollowListPage(false) || isLiveList()) break;
+            }
+            continue;
+        }
+        if (feedUiHit(true) || hasMainBottomMeTab(true)) {
+            if (!tapBottomMeTab()) return false;
+            let t2 = Date.now();
+            while (Date.now() - t2 < 1800) {
+                pauseSleep(320);
+                if (isProfilePage(false) || isFollowListPage(false) || isLiveList()) break;
+            }
+            continue;
+        }
+        break;
+    }
+    return isLiveList();
+}
+
 function recoverToLiveList(reason) {
     let ok = _recoverToLiveListCore(reason);
     if (ok) noteScriptRoom(isLiveList() ? "" : (readTitleNodeOnly() || curName));
@@ -6265,55 +6476,30 @@ function recoverToLiveList(reason) {
 }
 
 function _recoverToLiveListCore(reason) {
-    log("[自救] 触发：" + (reason || "") + " → 回关注直播列表（全程不点右上角 X）");
+    log("[自救] 触发：" + (reason || "") + " → 经 我→关注→直播中 回正在直播列表（全程不点右上角 X）");
     lastFeedCheckAt = 0;
     lastListChkAt = 0;
-    if (isLiveList()) { log("[自救] 已经在关注直播列表"); return true; }
-    // 若明确识别到推荐/关注流，绝不信 readTitle()
-    if (!feedUiHit(true)) {
+    if (isLiveList()) { log("[自救] 已经在「正在直播」列表"); return true; }
+
+    let onKnownMainOrSub = !!(isFollowListPage(false) || isProfilePage(false) || feedUiHit(true) || hasMainBottomMeTab(true));
+    if (!onKnownMainOrSub) {
         let t0 = readTitle();
         if (t0 && liveRoomUiHit()) {
             log("[自救] 其实还在直播间：" + shortName(t0) + " → 不按返回");
             return true;
         }
+        try {
+            if (popupStillOpen(true) || isFudaiPopupOpenFast() || isMonthPayPopup(false)) {
+                closePopupSmart(true);
+                pauseSleep(450);
+                if (isLiveList()) { log("[自救] 关掉弹窗后就在「正在直播」列表"); return true; }
+            }
+        } catch (e) { }
+    } else if (monthPayNodeHit()) {
+        monthPayGuard(0);
     }
 
-    try {
-        if (popupStillOpen(true) || isFudaiPopupOpenFast() || isMonthPayPopup(false)) {
-            closePopupSmart(true);
-            pauseSleep(500);
-            if (isLiveList()) { log("[自救] 关掉弹窗后就在关注列表"); return true; }
-        }
-    } catch (e) { }
-
-    if (feedUiHit(true)) {
-        // 先试直接点关注页的「直播 / 直播中」入口（可能已在关注页）
-        if (tapLiveEntry()) {
-            pauseSleep(1500);
-            if (isLiveList()) { log("[自救] 已直接进入「正在直播」列表"); return true; }
-            if (!feedUiHit(true)) {
-                let tDirect = readTitle();
-                if (tDirect) { markNav(); log("[自救] 已进入直播间：" + shortName(tDirect)); return true; }
-            }
-        }
-        for (let k = 0; k < 2; k++) {
-            if (tapFollowTab()) {
-                pauseSleep(1300);
-                if (isLiveList()) { log("[自救] 点「关注」tab 回到列表"); return true; }
-                if (tapLiveEntry()) {
-                    pauseSleep(1600);
-                    if (isLiveList()) { log("[自救] 关注页 → 进「正在直播」列表"); return true; }
-                }
-                if (!feedUiHit(true)) {
-                    let tk = readTitle();
-                    if (tk) { markNav(); log("[自救] 点到直播间了：" + shortName(tk)); return true; }
-                }
-            }
-            pauseSleep(650);
-        }
-        log("[自救] 推荐/关注流里未找到可点入口 → 严禁按返回（防把抖音退后台/越滑越远），本轮放弃");
-        return false;
-    }
+    if (_recoverViaMeToFollowLive()) return true;
 
     if (Date.now() - lastBackNavAt < 4500) {
         log("[自救] 4.5 秒内已返回或切过页 → 禁止连续返回，等待下轮刷新");
@@ -6321,27 +6507,20 @@ function _recoverToLiveListCore(reason) {
     }
     lastBackNavAt = Date.now();
     try { back(); } catch (e) { }
-    pauseSleep(1200);
+    pauseSleep(1100);
     lastFeedCheckAt = 0;
     lastListChkAt = 0;
     if (!isDouyinForeground()) {
         log("[自救] 返回键把抖音退到后台了 → 停止自救（等切回抖音）");
         return false;
     }
-    if (isLiveList()) { log("[自救] 回到关注列表（返回键）"); return true; }
-    if (!feedUiHit(true)) {
+    if (isLiveList()) { log("[自救] 回到「正在直播」列表（返回键）"); return true; }
+    if (!feedUiHit(true) && !isProfilePage(false) && !isFollowListPage(false) && !hasMainBottomMeTab(false)) {
         let tt = readTitle();
-        if (tt) { markNav(); log("[自救] 回到直播间：" + shortName(tt)); return true; }
+        if (tt && liveRoomUiHit()) { markNav(); log("[自救] 回到直播间：" + shortName(tt)); return true; }
     }
-    if (tapFollowTab()) {
-        pauseSleep(1300);
-        if (isLiveList()) { log("[自救] 回到关注列表（tab）"); return true; }
-        if (tapLiveEntry()) {
-            pauseSleep(1500);
-            if (isLiveList()) { log("[自救] 返回后经「关注→直播」回到列表"); return true; }
-        }
-    }
-    log("[自救] 返回一次仍没回到关注列表 → 本轮放弃（绝不连退两级）");
+    if (_recoverViaMeToFollowLive()) return true;
+    log("[自救] 经 我→关注→直播中 仍未进入直播列表 → 绝不连退两级，等待下轮重试");
     return false;
 }
 
@@ -9699,6 +9878,9 @@ function mainLoop() {
     }
 
     let t0 = readTitle();
+    if (t0 && (feedUiHit(false) || isProfilePage(false) || isFollowListPage(false) || isLiveList())) {
+        t0 = "";
+    }
     if (t0) {
         syncOrder(t0, 1);
         let r0 = getOrCreateRoom(t0, curPos);
@@ -9707,18 +9889,18 @@ function mainLoop() {
             r0.pinnedTarget = true;
         }
         log("起始房间: " + t0 + (isTargetSlot(r0) ? "（目标1）" : "（路标起点）"));
-    } else if (feedUiHit(true)) {
-        // 【v19】开局就在推荐流（最常见：人手动刷视频，脚本还停在后台）。
-        //   先在原地把自己放回关注页，否则下面的 discoveryPhaseC 会在推荐流里乱滑乱读。
-        log("⚠ 开局停在推荐流（读不到店名 + 顶部 tab/右侧互动栏命中）→ 先回关注页");
+    } else if (feedUiHit(true) || isProfilePage(true) || isFollowListPage(true) || hasMainBottomMeTab(true)) {
+        // 【v19/1分钟-2】开局停在推荐/直播Tab/个人主页/关注页 → 走 我→关注→直播中→第1个直播间
+        log("⚠ 开局停在推荐/直播主页或关注页 → 先经 我→关注→直播中 进直播间");
         if (recoverToLiveList("开局定位")) {
+            if (isLiveList()) enterFirstLiveCard();
+            pauseSleep(800);
             let t1 = readTitle();
             if (t1) {
                 syncOrder(t1, 1);
                 getOrCreateRoom(t1, curPos);
                 log("起始房间: " + t1);
             }
-            pauseSleep(800);
         }
     }
 
@@ -9844,8 +10026,8 @@ function mainLoop() {
         // 【v19】读到「没见过的标题」时多问一句：这屏是不是推荐流？
         //   推荐流的视频文案也可能像店名（比如「户外钓鱼日常」），一旦认了就会凭空造出一个房间，
         //   然后在这间假房里找福袋、滑屏。已知房间不做这一步，正常巡查零开销。
-        if (here && !findRoomByName(here) && feedUiHit(false)) {
-            log("⚠ 读到标题「" + shortName(here) + "」，但画面是推荐流 → 不认它、不新建房间");
+        if (here && !findRoomByName(here) && (feedUiHit(false) || isProfilePage(false) || isFollowListPage(false) || hasMainBottomMeTab(false))) {
+            log("⚠ 读到标题「" + shortName(here) + "」，但画面是主页/推荐流/我/关注页 → 不认它、不新建房间");
             here = "";
         }
         // 【v23】标题读成了店铺标签/功能入口（团购 / 6年老店 / 讲解中）→ 当「读不到」处理。
@@ -9919,6 +10101,15 @@ function mainLoop() {
                 }
                 pauseSleep(3000);
                 continue;
+            }
+            if (feedUiNodeFast().hit || isProfilePage(false) || isFollowListPage(false) || hasMainBottomMeTab(false)) {
+                log("⚠ 当前落入抖音主页/推荐流/我/关注页 → 立即经 我→关注→直播中 回直播列表");
+                if (recoverToLiveList("主循环节点识别脱离直播间")) {
+                    titleBlankSince = 0;
+                    lostRecoverCnt = 0;
+                    pauseSleep(500);
+                    continue;
+                }
             }
             if (detectProductOverlay(loadingStreak >= 1)) {
                 escapeProductOverlay("读不到店名·商品页");
