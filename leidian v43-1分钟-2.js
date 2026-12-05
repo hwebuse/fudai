@@ -2,7 +2,7 @@
 
 /**
  * ============================================================================
- * 抖音福袋助手 · 雷电模拟器版 v43-1分钟-2（v2.2：双12抗背景识别福袋 + 高对比读秒）
+ * 抖音福袋助手 · 雷电模拟器版 v43-1分钟-2（v2.3：双12紫粉提纯 + 弹窗防卡慢重试 + 简繁店名对齐）
  * ============================================================================
  *
  * 基于 v43 全部实机视觉识别、雷电 1080x1920 防误触、弹窗读秒与下播脱困底座重构调度：
@@ -879,7 +879,25 @@ function isNoiseTitle(t) {
 
 function cleanName(raw) {
     let t = String(raw || "").replace(/\s+/g, "");
-    t = t.replace(/抖音商城双11|抖音商城|抖音旗舰|关注的店|互关|已关注|加关注|正在直播|正在直|直播中|口碑分|月涨粉|万人搜过|店铺回购|好评率|好评/g, "");
+    let tc = {
+        "戶": "户", "艦": "舰", "漁": "渔", "魚": "鱼", "網": "网",
+        "專": "专", "賣": "卖", "營": "营", "釣": "钓", "東": "东",
+        "風": "风", "雲": "云", "龍": "龙", "馬": "马", "鳥": "鸟",
+        "開": "开", "關": "关", "門": "门", "樂": "乐", "業": "业",
+        "發": "发", "國": "国", "會": "会", "時": "时", "線": "线",
+        "號": "号", "頭": "头", "實": "实", "體": "体", "館": "馆",
+        "選": "选", "棲": "栖", "領": "领", "寶": "宝", "貝": "贝",
+        "萬": "万", "廣": "广", "場": "场", "廠": "厂", "華": "华",
+        "優": "优", "質": "质", "團": "团", "購": "购", "禮": "礼",
+        "裝": "装", "備": "备", "漢": "汉"
+    };
+    let out = "";
+    for (let i = 0; i < t.length; i++) {
+        let ch = t.charAt(i);
+        out += (tc[ch] || ch);
+    }
+    t = out;
+    t = t.replace(/抖音商城双11|抖音商城双12|年终狂欢季|抖音商城|抖音旗舰|关注的店|互关|已关注|加关注|正在直播|正在直|直播中|口碑分|月涨粉|万人搜过|店铺回购|好评率|好评/g, "");
     t = t.replace(/[^\u4e00-\u9fa5A-Za-z0-9]/g, "");
     let m = t.match(/^(.*?(?:旗舰店|专卖店|专营店|官方店|渔具店|钓具店|户外店|小店))/);
     if (m && m[1].length >= 3) return m[1];
@@ -1171,7 +1189,7 @@ function iconY(textY) {
  *   双12背景横幅（如限时补贴/消费券底图 RGB≈235,74,114）r-b 高达 118+，划入 crim 噪音严厉扣分，避免压过 y=19% 真袋。
  */
 function isBagPurple(r, g, b) {
-    return r >= 165 && b >= 118 && g <= r - 32 && b >= g + 8 && (r - b) <= 86;
+    return r >= 165 && b >= 118 && g <= r - 32 && b >= g + 15 && (r - b) <= 86;
 }
 
 function isBagHighlight(r, g, b) {
@@ -1218,11 +1236,11 @@ function pinkDensity(f, cx, cy, hw, hh) {
 
 function bagPillWhiteDensity(f, cx, cy) {
     let pw = 0, pt = 0;
-    let pyCenter = Math.min(H - 4, cy + Math.floor(H * 0.022));
+    let pyCenter = Math.min(H - 4, cy + Math.floor(H * 0.020));
     let hwP = Math.floor(W * 0.032);
     let sxP = Math.max(3, Math.floor(hwP / 6));
     let syP = Math.max(2, Math.floor(H * 0.002));
-    for (let dy = -Math.floor(H * 0.004); dy <= Math.floor(H * 0.004); dy += syP) {
+    for (let dy = -Math.floor(H * 0.005); dy <= Math.floor(H * 0.005); dy += syP) {
         for (let dx = -hwP; dx <= hwP; dx += sxP) {
             let xx = cx + dx, yy = pyCenter + dy;
             if (xx < 1 || yy < 1 || xx >= W - 1 || yy >= H - 1) continue;
@@ -1249,22 +1267,24 @@ function scoreBagCandidate(f, x, y, d) {
     let yBotBag = Math.floor(H * 0.212);
     let yLowFoot = Math.floor(H * 0.215);
     let yDeep = Math.floor(H * C.iconYDeep);
+    let yRow2Min = Math.floor(H * 0.246);
     let coreX = Math.floor(W * C.scanXCore);
-    if (y > yLowFoot && (d.ratio < 0.155 || d.crim > 0.08)) return -1;
-    if (y > yDeep && (x > Math.floor(W * 0.240) || d.ratio < 0.155 || d.crim > 0.05 || d.org > 0.02)) return -1;
+    if (y > yLowFoot && (d.ratio < 0.175 || d.crim > 0.07 || d.hi < 0.070)) return -1;
+    if (y > yLowFoot && x > Math.floor(W * 0.250)) return -1;
+    if (y > yDeep && (x > Math.floor(W * 0.240) || y < yRow2Min || d.ratio < 0.180 || d.crim > 0.05 || d.org > 0.015 || d.hi < 0.065)) return -1;
     if (x > Math.floor(W * 0.250)) {
-        if (d.ratio < 0.145 || d.org > 0.02 || d.crim > 0.10) return -1;
+        if (d.ratio < 0.175 || d.org > 0.015 || d.crim > 0.07 || d.hi < 0.085) return -1;
     }
-    if (x > coreX && (d.ratio < 0.150 || d.org > 0.02)) return -1;
+    if (x > coreX && (d.ratio < 0.175 || d.org > 0.015)) return -1;
     let pw = bagPillWhiteDensity(f, x, y);
-    if ((x > Math.floor(W * 0.250) || y > yLowFoot) && d.hi < 0.055) return -1;
+    if ((x > Math.floor(W * 0.250) || y > yLowFoot) && d.hi < 0.070) return -1;
 
     let inBagRow = (y >= yTopBag && y <= yBotBag);
-    let yCenterDist = Math.abs(y - Math.floor(H * 0.194)) / Math.max(1, H * 0.03);
+    let yCenterDist = Math.abs(y - Math.floor(H * 0.193)) / Math.max(1, H * 0.03);
     let slotBonus = (inBagRow && isClassicBagSlotX(x)) ? 0.025 : 0;
     return d.ratio - d.crim * 0.7 - d.org * 0.8 +
         Math.min(0.14, (d.hi || 0) * 0.8) + Math.min(0.06, pw * 0.35) +
-        (inBagRow ? (0.10 + Math.max(0, 0.02 - yCenterDist * 0.015)) : -0.08) + slotBonus;
+        (inBagRow ? (0.10 + Math.max(0, 0.024 - yCenterDist * 0.018)) : -0.08) + slotBonus;
 }
 
 // 误命中缓存：同一个位置连续 5 次「弹出的是别的东西」，才在 3 分钟内不再考虑它。
@@ -1438,9 +1458,11 @@ function findFudai(light, minX, preIcon) {
     if (icon) {
         icon.remainSec = 0;
         icon.state = "";
-        // 上框扩展区（0.322~0.470W，如展开券把袋挤到 x=35~40%）：高密低橙（>=0.130 且 org<=0.020）直接放行
+        // 上框扩展区（0.322~0.470W，如展开券把袋挤到 x=35~40%）：需严格高密低橙且不落在下方横幅区
         if (icon.x > W * C.scanXCore || icon.y > H * C.iconYDeep) {
-            if ((icon.iconRatio || 0) >= (icon.y > H * C.iconYDeep ? 0.165 : 0.130) && (icon.org || 0) <= 0.020) {
+            if ((icon.iconRatio || 0) >= (icon.y > H * C.iconYDeep ? 0.185 : 0.175) &&
+                (icon.org || 0) <= 0.015 &&
+                !(icon.x > W * C.scanXCore && icon.y > H * 0.215)) {
                 icon.src = icon.x > W * C.scanXCore ? "iconHigh" : "icon";
                 return icon;
             }
@@ -2321,7 +2343,9 @@ function closeJoinPopupFast() {
 function trySettleResultOverlay(room, d) {
     let full = String((d && d.full) || "");
     let hasModalText = /(未中奖|好运在路上|没有中奖|谢谢参与|等1人抽中|差一点|填写地址|收货地址|去填写|领取并使用|立即使用|开心收下|开心领取|我知道了|知道了|查看全部名单)/.test(full);
-    let hasCouponModal = !!(findPinkButton() && !(d && d.hasCommentBtn) && full.indexOf("后开奖") === -1 &&
+    let pbRes = findPinkButton();
+    let hasPinkModal = !!(pbRes && !isPinkCheckSuppressed(pbRes, false));
+    let hasCouponModal = !!(hasPinkModal && !(d && d.hasCommentBtn) && full.indexOf("后开奖") === -1 &&
         (isCouponPopup(full) || (/(去使用|恭喜获得|恭喜领取|已放入卡包|立即领取)/.test(full) && !hasLiveRoomMarkersInText(full))));
     let isRes = !!(findKnowNode() || hasModalText || hasCouponModal);
     if (!isRes) return "";
@@ -2339,35 +2363,45 @@ function ensurePopupOpen(room, bag, opts) {
     _lastOpenedPopup = null;
     let skipPre = !!(opts && opts.skipPreGuard);
     let fastWait = !!(opts && opts.fastWait);
+    let preCleared = false;
     if (!skipPre) {
-        // 【v29 优化】先用零成本无障碍/单点像素判当前是否可能已有弹窗或月付浮层，
-        //   避免开窗前白跑「isFudaiPopupOpenFast(0.67H) + feedUiHit(2次OCR) + monthPayGuard + readPopupDetail(0.67H)」4 轮冗余 OCR。
+        // 【v29/v43-2.3】先用零成本无障碍/未抑制粉钮判当前是否可能已有弹窗或月付浮层，
+        //   双12直播间背景/服饰命中 findPinkButton 时先走轻量 verifyBlockingPopupModal 核实并抑制 6s，不再开窗前白跑全屏 OCR。
         let nodeFudai = false;
         try {
             nodeFudai = !!(textContains("一键发表评论").findOnce() ||
                 textContains("超级福袋").findOnce() ||
                 descContains("超级福袋").findOnce());
         } catch (e) { }
+        let pbPre = nodeFudai ? null : findPinkButton();
+        if (pbPre && isPinkCheckSuppressed(pbPre, false)) pbPre = null;
         let hasPopupCue = nodeFudai || popupBlockingQuick() || monthPayNodeHit();
 
-        if (!hasPopupCue && (Date.now() - lastLiveUiHitAt > 2500) && feedUiHit(false)) {
+        if (!hasPopupCue && !pbPre && (Date.now() - lastLiveUiHitAt > 2500) && feedUiHit(false)) {
             log("[" + (room ? room.name : "?") + "] 当前是推荐流，不在直播间 → 不开窗、不点击");
             return "NO_ICON";
         }
 
         // 月付节点命中才清（零 OCR 开销）；或主循环 1.5s 守卫兜底
         if (monthPayNodeHit()) monthPayGuard(0);
-        if (hasPopupCue || findPinkButton()) {
+        let preModalOk = hasPopupCue;
+        if (!preModalOk && pbPre) {
+            let vmPre = verifyBlockingPopupModal(pbPre);
+            preModalOk = !!(vmPre && vmPre.ok);
+        }
+        if (preModalOk) {
             let d0 = readPopupDetail(bag ? bag.remainSec : 0);
             let st0 = trySettleResultOverlay(room, d0);
             if (st0 === "DRAW_SETTLED") return "DRAW_SETTLED";
             if (st0 === "CLEARED") {
+                preCleared = true;
                 pauseSleep(200);
                 dropFrame();
             } else if (d0.isFudai || d0.looksFudai) {
                 _lastOpenedPopup = { roomKey: room ? room.key : "", at: Date.now(), detail: d0 };
                 return "OK";
-            } else if (isCouponPopup(String(d0.full || "")) || popupStillOpen(true)) {
+            } else if (isCouponPopup(String(d0.full || "")) || popupStillOpen(false)) {
+                preCleared = true;
                 closePopupSmart(false, true);
                 pauseSleep(200);
                 dropFrame();
@@ -2375,7 +2409,7 @@ function ensurePopupOpen(room, bag, opts) {
         }
     }
 
-    let cand = (bag && bag.x > 0) ? bag : findFudai(false, 0);
+    let cand = (!preCleared && bag && bag.x > 0) ? bag : findFudai(false, 0);
     if (!cand) { log("未找到福袋图标，无法开弹窗"); return "NO_ICON"; }
 
     // 【v17】把「要点哪儿、凭什么点的」写进日志 —— 以前只记「点了没弹出来」，
@@ -2434,6 +2468,7 @@ function ensurePopupOpen(room, bag, opts) {
         for (let oi = 0; oi < offs.length; oi++) {
             waitIfPaused();
             let tapX = c.x + offs[oi][0], tapY = c.y + offs[oi][1];
+            let tapAt = Date.now();
             act("open", "开袋 x" + Math.round(tapX / W * 100) + "% y" + Math.round(tapY / H * 100) + "%", 0);
             try { press(Math.max(8, Math.min(W - 8, Math.floor(tapX) + random(-3, 3))), Math.max(8, Math.min(H - 8, Math.floor(tapY) + random(-3, 3))), random(42, 68)); } catch (e) { }
             dropFrame();
@@ -2448,13 +2483,24 @@ function ensurePopupOpen(room, bag, opts) {
                 }
                 dropFrame();
             } else {
-                // 【v37】1 次等待 460ms + 先轻量判是否真弹了窗：没弹出来不再连跑 3 次 0.67H 全带 OCR 空等 8 秒！
-                pauseSleepManual(460);
+                // 【v43-2.3】340ms 起轮询弹窗特征（上限 820ms），既能快接已弹弹窗又能等住双12/网络慢帧
+                pauseSleepManual(340);
+                let wt1 = Date.now();
+                while (Date.now() - wt1 < 480) {
+                    if (hasFudaiPopupNodeQuick() || findJoinButtonByBand() || findKnowNode() || monthPayNodeHit()) break;
+                    sleep(60);
+                }
+                dropFrame();
             }
             let d = readPopupDetail(bag ? bag.remainSec : 0);
-            if (!d.isFudai && !d.looksFudai && (findJoinButtonByBand() || popupLikelyOpenQuick() || isLoadingScreen())) {
+            let liveMarkers = hasLiveRoomMarkersInText(d.full);
+            let hasUiCue = hasFudaiPopupNodeQuick() || !!findJoinButtonByBand() || !!findKnowNode() || monthPayNodeHit();
+            if (!d.isFudai && !d.looksFudai && (hasUiCue || !liveMarkers || isLoadingScreen())) {
                 pauseSleepManual(380);
+                dropFrame();
                 d = readPopupDetail(bag ? bag.remainSec : 0);
+                liveMarkers = hasLiveRoomMarkersInText(d.full);
+                hasUiCue = hasFudaiPopupNodeQuick() || !!findJoinButtonByBand() || !!findKnowNode() || monthPayNodeHit();
             }
             let stHit = trySettleResultOverlay(room, d);
             if (stHit === "DRAW_SETTLED") {
@@ -2472,7 +2518,8 @@ function ensurePopupOpen(room, bag, opts) {
                 act("open", "弹窗已开", 1);
                 return "OK";
             }
-            if (!liveRoomUiHit() && !isFudaiPopupOpenFast()) {
+            let liveOk = liveMarkers || liveRoomUiHit();
+            if (!liveOk && !(hasFudaiPopupNodeQuick() || isFudaiPopupOpenFast())) {
                 if (isMonthPayPopup(true)) {
                     log("[" + (room ? room.name : "?") + "] 点福袋弹出「抖音月付」→ 关掉，" +
                         "这个位置不拉黑（袋子本身是对的）");
@@ -2496,8 +2543,9 @@ function ensurePopupOpen(room, bag, opts) {
                 sawOtherPopup = true;
                 break;
             }
-            if (isCouponPopup(d.full)) {
-                if (popupStillOpen(true)) {
+            let strongCouponTxt = /(领取并使用|开心收下|开心领取|已放入卡包|恭喜获得|恭喜领取|去凑单)/.test(d.full);
+            if ((strongCouponTxt || (!liveMarkers && !hasLiveInputQuick())) && isCouponPopup(d.full)) {
+                if (strongCouponTxt || popupStillOpen(false)) {
                     log("[" + (room ? room.name : "?") + "] 点开的是券/权益弹窗（" +
                         (d.full.trim().slice(0, 12) || "无文字") + "），关掉并记住该位置");
                     memoCouponX(room, c.x);
@@ -2508,7 +2556,7 @@ function ensurePopupOpen(room, bag, opts) {
                 }
                 log("[" + (room ? room.name : "?") + "] 读到券类文字但没有弹窗（聊天/商品卡），忽略");
             }
-            if (popupLikelyOpenQuick() && popupStillOpen(true)) {
+            if ((hasUiCue || (!liveMarkers && !hasLiveInputQuick())) && popupLikelyOpenQuick() && popupStillOpen(false)) {
                 sawOtherPopup = true;
                 if (isMonthPayPopup(true) && closeMonthPayPopup()) {
                     log("[" + room.name + "] 点福袋弹出「抖音月付」，关掉后原位再点一次");
@@ -2521,14 +2569,23 @@ function ensurePopupOpen(room, bag, opts) {
                         return "OK";
                     }
                 } else {
-                    closePopupSmart(false, true);
+                    closePopupSmart(false, false);
                 }
-            } else if (!d.isFudai && !d.looksFudai && tapY > H * 0.208 && offs.length === 1) {
-                // 【v37】低位没弹出：立刻在上框袋心 y=0.194H 再找一次洋红袋身，有就直接上吸补点一下
-                let altY = Math.floor(H * 0.194);
-                let dAlt = iconDensityAt(tapX, altY);
-                if (dAlt.ratio >= C.bagPinkMin && dAlt.org <= dAlt.ratio) {
-                    offs.push([0, altY - c.y]);
+            } else if (!d.isFudai && !d.looksFudai && offs.length === 1) {
+                if (tapY > H * 0.208) {
+                    // 【v37】低位没弹出：立刻在上框袋心 y=0.194H 再找一次洋红袋身，有就直接上吸补点一下
+                    let altY = Math.floor(H * 0.194);
+                    let dAlt = iconDensityAt(tapX, altY);
+                    if (dAlt.ratio >= C.bagPinkMin && dAlt.org <= dAlt.ratio) {
+                        offs.push([0, altY - c.y]);
+                    }
+                } else if (!fastWait && (Date.now() - tapAt) < 7000) {
+                    // 【v43-2.3】点击被动画/浮层吞掉且原位仍见真袋 → 实时复核坐标就地补点 1 次
+                    dropFrame();
+                    let rp2 = refineBagPoint(c);
+                    if (rp2 && rp2.ratio >= C.bagPinkMin && rp2.org <= rp2.ratio) {
+                        offs.push([rp2.x - c.x, rp2.y - c.y]);
+                    }
                 }
             }
         }
