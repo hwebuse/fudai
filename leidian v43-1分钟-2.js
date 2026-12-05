@@ -2,7 +2,7 @@
 
 /**
  * ============================================================================
- * 抖音福袋助手 · 雷电模拟器版 v43-1分钟-2（v2.1：掉出直播间经「我→关注→直播中」回列表）
+ * 抖音福袋助手 · 雷电模拟器版 v43-1分钟-2（v2.2：双12抗背景识别福袋 + 高对比读秒）
  * ============================================================================
  *
  * 基于 v43 全部实机视觉识别、雷电 1080x1920 防误触、弹窗读秒与下播脱困底座重构调度：
@@ -720,58 +720,103 @@ function detectRaw(img) {
     return null;
 }
 
-function ocrRegion(l, t, w, h, scale) {
+function _parseOcrRaw(raw, L, T, Wd, Hd, sc) {
     let out = [];
+    if (!raw || !raw.length) return out;
+    for (let i = 0; i < raw.length; i++) {
+        let it = raw[i];
+        if (!it) continue;
+        let txt = "";
+        if (typeof it === "string") txt = it;
+        else txt = it.text || it.label || "";
+        if (!txt) continue;
+        let cx = Math.floor(Wd / 2), cy = Math.floor(Hd / 2);
+        let b = it.bounds || it.rect || null;
+        if (b) {
+            try {
+                if (typeof b.centerX === "function") { cx = Math.floor(b.centerX() / sc); cy = Math.floor(b.centerY() / sc); }
+                else if (typeof b.left === "number") { cx = Math.floor(((b.left + b.right) / 2) / sc); cy = Math.floor(((b.top + b.bottom) / 2) / sc); }
+            } catch (e) { }
+        }
+        out.push({
+            raw: String(txt),
+            text: String(txt).replace(/\s+/g, ""),
+            x: L + cx,
+            y: T + cy
+        });
+    }
+    return out;
+}
+
+function ocrRegion(l, t, w, h, scale) {
     let frame = getFrame();
-    if (!frame) return out;
+    if (!frame) return [];
     let fw, fh;
-    try { fw = frame.getWidth(); fh = frame.getHeight(); } catch (e) { return out; }
+    try { fw = frame.getWidth(); fh = frame.getHeight(); } catch (e) { return []; }
     let L = Math.max(0, Math.floor(l));
     let T = Math.max(0, Math.floor(t));
     let Wd = Math.floor(Math.min(w, fw - L));
     let Hd = Math.floor(Math.min(h, fh - T));
-    if (Wd < 8 || Hd < 6) return out;
+    if (Wd < 8 || Hd < 6) return [];
 
     let clip = null, scaled = null;
     try {
         clip = images.clip(frame, L, T, Wd, Hd);
-        if (!clip) return out;
+        if (!clip) return [];
         let img = clip;
         let sc = 1.0;
         if (scale && scale > 1.05 && typeof images.scale === "function") {
             scaled = images.scale(clip, scale, scale);
             if (scaled) { img = scaled; sc = scale; }
         }
-        let raw = detectRaw(img);
-        if (!raw || !raw.length) return out;
-        for (let i = 0; i < raw.length; i++) {
-            let it = raw[i];
-            if (!it) continue;
-            let txt = "";
-            if (typeof it === "string") txt = it;
-            else txt = it.text || it.label || "";
-            if (!txt) continue;
-            let cx = Math.floor(Wd / 2), cy = Math.floor(Hd / 2);
-            let b = it.bounds || it.rect || null;
-            if (b) {
-                try {
-                    if (typeof b.centerX === "function") { cx = Math.floor(b.centerX() / sc); cy = Math.floor(b.centerY() / sc); }
-                    else if (typeof b.left === "number") { cx = Math.floor(((b.left + b.right) / 2) / sc); cy = Math.floor(((b.top + b.bottom) / 2) / sc); }
-                } catch (e) { }
-            }
-            out.push({
-                raw: String(txt),
-                text: String(txt).replace(/\s+/g, ""),
-                x: L + cx,
-                y: T + cy
-            });
-        }
+        return _parseOcrRaw(detectRaw(img), L, T, Wd, Hd, sc);
     } catch (e) {
     } finally {
         if (scaled) { try { scaled.recycle(); } catch (e) { } }
         if (clip) { try { clip.recycle(); } catch (e) { } }
     }
-    return out;
+    return [];
+}
+
+function ocrRegionContrast(l, t, w, h, scale, thresh) {
+    let frame = getFrame();
+    if (!frame) return [];
+    let fw, fh;
+    try { fw = frame.getWidth(); fh = frame.getHeight(); } catch (e) { return []; }
+    let L = Math.max(0, Math.floor(l));
+    let T = Math.max(0, Math.floor(t));
+    let Wd = Math.floor(Math.min(w, fw - L));
+    let Hd = Math.floor(Math.min(h, fh - T));
+    if (Wd < 8 || Hd < 6) return [];
+
+    let clip = null, scaled = null, gray = null, inv = null;
+    try {
+        clip = images.clip(frame, L, T, Wd, Hd);
+        if (!clip) return [];
+        let img = clip;
+        let sc = 1.0;
+        if (scale && scale > 1.05 && typeof images.scale === "function") {
+            scaled = images.scale(clip, scale, scale);
+            if (scaled) { img = scaled; sc = scale; }
+        }
+        if (thresh > 0 && typeof images.grayscale === "function" && typeof images.threshold === "function") {
+            try {
+                gray = images.grayscale(img);
+                if (gray) {
+                    inv = images.threshold(gray, thresh, 255, "BINARY_INV");
+                    if (inv) img = inv;
+                }
+            } catch (eImg) { }
+        }
+        return _parseOcrRaw(detectRaw(img), L, T, Wd, Hd, sc);
+    } catch (e) {
+    } finally {
+        if (inv) { try { inv.recycle(); } catch (e) { } }
+        if (gray) { try { gray.recycle(); } catch (e) { } }
+        if (scaled) { try { scaled.recycle(); } catch (e) { } }
+        if (clip) { try { clip.recycle(); } catch (e) { } }
+    }
+    return [];
 }
 
 // ==================== 6. 文本工具 ====================
@@ -811,7 +856,7 @@ function parseSec(txt) {
 
 function tagStateOf(txt) {
     let t = String(txt || "");
-    if (t.indexOf("已参") !== -1 || t.indexOf("已领") !== -1 || t.indexOf("成功") !== -1) return "joined";
+    if (t.indexOf("已参") !== -1 || t.indexOf("成功参") !== -1 || t.indexOf("参与成功") !== -1) return "joined";
     if (t.indexOf("待参") !== -1 || t.indexOf("去参与") !== -1 || t.indexOf("立即参与") !== -1) return "pending";
     return "";
 }
@@ -1121,10 +1166,18 @@ function iconY(textY) {
 }
 
 /**
- * 袋身洋红判据。实测袋身是粉紫渐变：(236,100,172) (228,138,219) (212,124,228) (244,84,140)。
- * 券是橙色（(224,128,64) 一类），洋红占比只有 1%，所以「洋红密度」天然把券排除掉，
- * 不会出现「点在券上」那种事故。
+ * 袋身粉紫判据 vs 双12大促红色底图：
+ *   真福袋核心像素呈粉紫（蓝通道 B 较高，r-b <= 86 且 b >= 118）；
+ *   双12背景横幅（如限时补贴/消费券底图 RGB≈235,74,114）r-b 高达 118+，划入 crim 噪音严厉扣分，避免压过 y=19% 真袋。
  */
+function isBagPurple(r, g, b) {
+    return r >= 165 && b >= 118 && g <= r - 32 && b >= g + 8 && (r - b) <= 86;
+}
+
+function isBagHighlight(r, g, b) {
+    return r >= 216 && g >= 178 && b >= 204;
+}
+
 function isBagPink(r, g, b) {
     return r >= 168 && b >= 108 && g <= r - 38 && b >= g - 30 && (r - g) >= 40;
 }
@@ -1133,11 +1186,11 @@ function isCouponOrange(r, g, b) {
     return r >= 180 && g >= 100 && g <= 210 && b <= 122 && (r - b) >= 85 && (g - b) >= 35;
 }
 
-// 在 (cx,cy) 为中心、±hw/±hh 的框里采样，数洋红点占比
+// 在 (cx,cy) 为中心、±hw/±hh 的框里采样，返回粉紫/绯红噪/高光/橙占比（ratio 即纯袋身粉紫占比）
 function pinkDensity(f, cx, cy, hw, hh) {
-    let hit = 0, org = 0, tot = 0;
-    let sx = Math.max(6, Math.floor(hw / 4));
-    let sy = Math.max(6, Math.floor(hh / 4));
+    let pur = 0, crim = 0, hi = 0, org = 0, tot = 0;
+    let sx = Math.max(5, Math.floor(hw / 4));
+    let sy = Math.max(5, Math.floor(hh / 4));
     for (let dy = -hh; dy <= hh; dy += sy) {
         for (let dx = -hw; dx <= hw; dx += sx) {
             let x = cx + dx, y = cy + dy;
@@ -1147,12 +1200,71 @@ function pinkDensity(f, cx, cy, hw, hh) {
             if (!c) continue;
             let r = colors.red(c), g = colors.green(c), b = colors.blue(c);
             tot++;
-            if (isBagPink(r, g, b)) hit++;
+            if (isBagPurple(r, g, b)) pur++;
+            else if (isBagPink(r, g, b)) crim++;
             else if (isCouponOrange(r, g, b)) org++;
+            if (isBagHighlight(r, g, b)) hi++;
         }
     }
-    if (tot < 25) return { ratio: 0, org: 0 };
-    return { ratio: hit / tot, org: org / tot };
+    if (tot < 20) return { ratio: 0, pur: 0, crim: 0, hi: 0, org: 0 };
+    return {
+        ratio: pur / tot,
+        pur: pur / tot,
+        crim: crim / tot,
+        hi: hi / tot,
+        org: org / tot
+    };
+}
+
+function bagPillWhiteDensity(f, cx, cy) {
+    let pw = 0, pt = 0;
+    let pyCenter = Math.min(H - 4, cy + Math.floor(H * 0.022));
+    let hwP = Math.floor(W * 0.032);
+    let sxP = Math.max(3, Math.floor(hwP / 6));
+    let syP = Math.max(2, Math.floor(H * 0.002));
+    for (let dy = -Math.floor(H * 0.004); dy <= Math.floor(H * 0.004); dy += syP) {
+        for (let dx = -hwP; dx <= hwP; dx += sxP) {
+            let xx = cx + dx, yy = pyCenter + dy;
+            if (xx < 1 || yy < 1 || xx >= W - 1 || yy >= H - 1) continue;
+            let c = null;
+            try { c = f.pixel(xx, yy); } catch (e) { continue; }
+            if (!c) continue;
+            pt++;
+            if (colors.red(c) >= 215 && colors.green(c) >= 215 && colors.blue(c) >= 215) pw++;
+        }
+    }
+    return pt > 0 ? (pw / pt) : 0;
+}
+
+function isClassicBagSlotX(x) {
+    let p = x / W;
+    return (p >= 0.045 && p <= 0.115) || (p >= 0.155 && p <= 0.235) || (p >= 0.275 && p <= 0.410);
+}
+
+function scoreBagCandidate(f, x, y, d) {
+    if (!d || d.ratio < C.bagPinkMin) return -1;
+    if (d.org > d.ratio) return -1;
+    if (d.crim > d.ratio * 1.15 && d.ratio < 0.25) return -1;
+    let yTopBag = Math.floor(H * 0.172);
+    let yBotBag = Math.floor(H * 0.212);
+    let yLowFoot = Math.floor(H * 0.215);
+    let yDeep = Math.floor(H * C.iconYDeep);
+    let coreX = Math.floor(W * C.scanXCore);
+    if (y > yLowFoot && (d.ratio < 0.155 || d.crim > 0.08)) return -1;
+    if (y > yDeep && (x > Math.floor(W * 0.240) || d.ratio < 0.155 || d.crim > 0.05 || d.org > 0.02)) return -1;
+    if (x > Math.floor(W * 0.250)) {
+        if (d.ratio < 0.145 || d.org > 0.02 || d.crim > 0.10) return -1;
+    }
+    if (x > coreX && (d.ratio < 0.150 || d.org > 0.02)) return -1;
+    let pw = bagPillWhiteDensity(f, x, y);
+    if ((x > Math.floor(W * 0.250) || y > yLowFoot) && d.hi < 0.055) return -1;
+
+    let inBagRow = (y >= yTopBag && y <= yBotBag);
+    let yCenterDist = Math.abs(y - Math.floor(H * 0.194)) / Math.max(1, H * 0.03);
+    let slotBonus = (inBagRow && isClassicBagSlotX(x)) ? 0.025 : 0;
+    return d.ratio - d.crim * 0.7 - d.org * 0.8 +
+        Math.min(0.14, (d.hi || 0) * 0.8) + Math.min(0.06, pw * 0.35) +
+        (inBagRow ? (0.10 + Math.max(0, 0.02 - yCenterDist * 0.015)) : -0.08) + slotBonus;
 }
 
 // 误命中缓存：同一个位置连续 5 次「弹出的是别的东西」，才在 3 分钟内不再考虑它。
@@ -1172,7 +1284,7 @@ function isBadIconX(x, y) {
         if (now - e.t > ttl) { BAD_ICON_XS.splice(i, 1); continue; }
         let lim = (e.y > yDeep && e.noPopup) ? 2 : 5;
         if (e.n >= lim && Math.abs(e.x - x) < W * 0.05) {
-            if (!(e.y > 0 && y > 0) || Math.abs(e.y - y) < H * 0.055) return true;
+            if (!(e.y > 0 && y > 0) || Math.abs(e.y - y) < H * 0.025) return true;
         }
     }
     return false;
@@ -1185,7 +1297,7 @@ function noteIconFail(x, y, isNoPopup) {
     let ttl = (yy > yDeep) ? 120000 : 180000;
     for (let i = 0; i < BAD_ICON_XS.length; i++) {
         let e = BAD_ICON_XS[i];
-        let sameY = (!yy || !e.y || Math.abs(e.y - yy) < H * 0.055);
+        let sameY = (!yy || !e.y || Math.abs(e.y - yy) < H * 0.025);
         if (Math.abs(e.x - x) < W * 0.05 && sameY && now - e.t < ttl) {
             e.n = (e.n || 1) + 1;
             e.t = now;
@@ -1214,8 +1326,9 @@ function noteIconFail(x, y, isNoPopup) {
 function findBagIcon(minX, maxX) {
     let f = getFrame();
     if (!f) return null;
-    let halfW = Math.floor(W * C.bagBoxW / 2);
-    let halfH = Math.floor(H * C.bagBoxH / 2);
+    // 【v43-2.2】收紧核心取样框为 0.09W×0.052H，聚焦 y≈18~21%（6~9% / 18~20% / 30~38% 槽位），抵抗双12背景大块干扰
+    let halfW = Math.floor(W * 0.045);
+    let halfH = Math.floor(H * 0.026);
     let x1 = Math.max(Math.floor(W * 0.012), minX || 0) + halfW;
     let x2 = Math.floor(W * C.scanXMax);
     if (maxX && maxX > 0) x2 = Math.min(x2, maxX);
@@ -1224,41 +1337,27 @@ function findBagIcon(minX, maxX) {
     let y2 = Math.floor(H * C.iconY2) - halfH;
     if (x2 <= x1 || y2 <= y1) return null;
 
-    let stepX = Math.max(9, Math.floor(halfW / 6));
-    let stepY = Math.max(9, Math.floor(halfH / 6));
-    let coreX = Math.floor(W * C.scanXCore);   // 旧带子右边界
-    let yDeep = Math.floor(H * C.iconYDeep);   // 【v23】下方框分界线
-    let yBagTop = Math.floor(H * 0.172);
-    let yBagBot = Math.floor(H * 0.208);
-    let yLowFoot = Math.floor(H * 0.215);
+    let stepX = Math.max(8, Math.floor(halfW / 5));
+    let stepY = Math.max(7, Math.floor(halfH / 5));
     let best = null;
     for (let y = y1; y <= y2; y += stepY) {
         for (let x = x1; x <= x2; x += stepX) {
             if (isBadIconX(x, y)) continue;
-            // 先看中心点：不是洋红就整块跳过（省掉 80% 的取色）
             let c = null;
             try { c = f.pixel(x, y); } catch (e) { continue; }
             if (!c) continue;
-            if (!isBagPink(colors.red(c), colors.green(c), colors.blue(c))) continue;
+            let cr = colors.red(c), cg = colors.green(c), cb = colors.blue(c);
+            if (!isBagPurple(cr, cg, cb) && !isBagHighlight(cr, cg, cb)) continue;
             let d = pinkDensity(f, x, y, halfW, halfH);
-            if (d.ratio < C.bagPinkMin) continue;
-            if (d.org > d.ratio) continue;            // 橙比洋红还多 → 是券不是袋
-            // 【v4】扩展区（0.322~0.470）严判：这一段偶尔会盖上「领取/红包」类图标，
-            //   只放行「洋红明显更密、几乎没有橙」的块。实测新袋 ratio≈0.17~0.22，
-            //   券 ratio=0、org≈0.36~0.42，区分度很大。
-            if (x > coreX && (d.ratio < 0.130 || d.org > 0.02)) continue;
-            // 【v37】下方框(y>0.236H)常有主播头像粉色贴纸(实拍图2 x=17% y=30%)：抬高洋红门槛且压紧橙噪
-            if (y > yDeep && (x > Math.floor(W * 0.240) || d.ratio < 0.145 || d.org > 0.02)) continue;
-            // 【v37】对真袋所在上行(0.172~0.208H)给定位加权，防 y=22~23% 袋脚下的粉红横幅把落点拖出点击热区
-            let inBagRow = (y >= yBagTop && y <= yBagBot);
-            let sc = d.ratio - d.org * 0.7 + (inBagRow ? 0.08 : 0) - (y > yLowFoot ? 0.04 : 0);
+            let sc = scoreBagCandidate(f, x, y, d);
+            if (sc < 0) continue;
             if (!best || sc > best.score) best = { x: x, y: y, ratio: d.ratio, org: d.org, score: sc };
         }
     }
     if (!best) return null;
     return {
         x: best.x, y: best.y, remainSec: 0, tag: "粉紫图标",
-        state: "", src: "icon", iconRatio: best.ratio, org: best.org || 0
+        state: "", src: "icon", iconRatio: best.ratio, org: best.org || 0, score: best.score
     };
 }
 
@@ -1498,31 +1597,32 @@ function hasPinkIcon(x, y) {
 function refineBagPoint(c) {
     if (!c || !c.x) return null;
     if (!W || !H || W < 100 || H < 100) return null;
+    let f = getFrame(400);
+    if (!f) return null;
+    let halfW = Math.floor(W * 0.045);
+    let halfH = Math.floor(H * 0.026);
     let cy = c.y || Math.floor(H * 0.194);
-    let lo = Math.max(Math.floor(W * 0.015), Math.floor(W * 0.012) + Math.floor(W * C.bagBoxW / 2));
-    let hi = Math.floor(W * C.scanXMax) - Math.floor(W * C.bagBoxW / 2);
+    let lo = Math.max(Math.floor(W * 0.015), Math.floor(W * 0.012) + halfW);
+    let hi = Math.floor(W * C.scanXMax) - halfW;
     let stepX = Math.max(4, Math.floor(W * 0.008));
     let span = Math.floor(W * 0.14);
     let pool = [];
     let ys = [cy];
-    let yTopBag = Math.floor(H * 0.172), yBotBag = Math.floor(H * 0.208), yLowFoot = Math.floor(H * 0.215);
+    let yTopBag = Math.floor(H * 0.172), yBotBag = Math.floor(H * 0.212);
     let cyFixed = Math.floor(H * (cy > H * C.iconYDeep ? 0.276 : 0.194));
     if (Math.abs(cyFixed - cy) > 2) ys.push(cyFixed);
-    // 【v37】不再被 y=22~23% 的袋脚/横幅短路锁死：只要传进来的候选不在正常袋心行，同步扫描 y=0.194H 二维比对，优先把落点吸回正袋心
     let cyTopCenter = Math.floor(H * 0.194);
     if ((cy > yBotBag || cy < yTopBag) && Math.abs(cyTopCenter - cy) > 2 && Math.abs(cyTopCenter - cyFixed) > 2) {
         ys.push(cyTopCenter);
     }
     for (let yi = 0; yi < ys.length; yi++) {
         let yy = ys[yi];
-        let inBagRow = (yy >= yTopBag && yy <= yBotBag);
         for (let dx = -span; dx <= span; dx += stepX) {
             let x = c.x + dx;
             if (x < lo || x > hi) continue;
-            let d = iconDensityAt(x, yy);
-            if (d.ratio < C.bagPinkMin) continue;
-            if (d.org > d.ratio) continue;
-            let sc = d.ratio - d.org * 0.8 + (inBagRow ? 0.08 : 0) - (yy > yLowFoot ? 0.04 : 0);
+            let d = pinkDensity(f, x, yy, halfW, halfH);
+            let sc = scoreBagCandidate(f, x, yy, d);
+            if (sc < 0) continue;
             pool.push({ x: x, y: yy, ratio: d.ratio, org: d.org, dx: dx, score: sc });
         }
     }
@@ -1534,10 +1634,9 @@ function refineBagPoint(c) {
         });
         bestLocal = pool[0];
     }
-    // 【v29/v37】局部偏弱或仍落在袋脚下沿(y>0.208H)时全域重扫 0.012~0.470W，优先吸回上框真袋心
     if (!bestLocal || bestLocal.ratio < 0.145 || bestLocal.y > yBotBag) {
         let g = findBagIcon(0);
-        if (g && (!bestLocal || (g.y <= yBotBag && bestLocal.y > yBotBag) || g.iconRatio > bestLocal.ratio + 0.025)) {
+        if (g && (!bestLocal || (g.y <= yBotBag && bestLocal.y > yBotBag) || (g.score || g.iconRatio) > bestLocal.score + 0.025)) {
             return { x: g.x, y: g.y, ratio: g.iconRatio, org: g.org || 0, dx: g.x - c.x, score: g.score || g.iconRatio };
         }
     }
@@ -1666,11 +1765,10 @@ function stripTitle(t) {
     return s;
 }
 
-function pickPopupCountdown(items, pillSec) {
-    // 【v30 重写】绝不使用顶部胶囊 pillSec；严格限定在弹窗上半区 y<=0.63H（兼容 1/2/3 行任务造成的上下微移，
-    //   1行任务实测 y≈0.511H、2行任务 y≈0.497H，同时完全隔绝 0.65H 以下弹幕/评论区时间干扰），
-    //   并按行从左到右拼接被暗底小方块拆开的「[08] : [27] 后开奖」碎片！
-    let yMaxPopup = Math.floor(H * 0.630);
+function pickPopupCountdown(items, pillSec, outMeta) {
+    // 【v30/v43-2.2】绝不使用顶部胶囊 pillSec；严格限定在弹窗上半区 y<=0.65H（兼容 1/2/3 行任务），
+    //   支持「成功参与 / 已参与」与分隔符畸变，拼接「[04] : [18] 后开奖」碎片并输出 anchorY 供高对比复读。
+    let yMaxPopup = Math.floor(H * 0.650);
     let anchorY = -1;
     let anchors = ["后开奖", "后结束", "后截止", "距开奖", "距结束", "剩余"];
     let badAnchor = /活动|整场|本场|整点|红包|优惠|券|有效/;
@@ -1685,21 +1783,38 @@ function pickPopupCountdown(items, pillSec) {
             break;
         }
     }
-    // 若「后开奖」几个字恰好被裁/粘连漏读，「XXX人已参与/」也固定在同一行
     if (anchorY < 0) {
         for (let i = 0; i < items.length; i++) {
             let it = items[i];
             if (it.y > yMaxPopup) continue;
             let t = it.text || "";
-            if (/已参[与予]\//.test(t) || /已参[与予]$/.test(t)) {
+            if (/(?:已|成功|当前)?参[与予]\//.test(t) || /人\s*(?:已|成功|当前)?参[与予]/.test(t) ||
+                t.indexOf("福袋奖品") !== -1) {
                 anchorY = it.y;
                 break;
             }
         }
     }
-    if (anchorY < 0) return 0;
+    if (outMeta && anchorY > 0) outMeta.anchorY = anchorY;
+    if (anchorY < 0) {
+        if (outMeta && outMeta.allowBarePair) {
+            for (let i = 0; i < items.length; i++) {
+                let secB = parseSec(items[i].raw || items[i].text);
+                if (secB >= 2 && secB <= 1200) return secB;
+            }
+            let joinedB = "";
+            items.sort(function (a, b) { return a.x - b.x; });
+            for (let i = 0; i < items.length; i++) joinedB += (items[i].raw || items[i].text || "") + " ";
+            let mB = joinedB.replace(/[Oo〇○]/g, "0").replace(/[lI]/g, "1").match(/(\d{1,2})\s*[:：.,;·\-—_\s]{1,3}\s*(\d{2})/);
+            if (mB) {
+                let mmB = parseInt(mB[1], 10), ssB = parseInt(mB[2], 10);
+                if (mmB <= 20 && ssB < 60 && (mmB * 60 + ssB) >= 2) return mmB * 60 + ssB;
+            }
+        }
+        return 0;
+    }
 
-    let rowTol = Math.floor(H * 0.032);
+    let rowTol = Math.floor(H * 0.034);
     let rowItems = [];
     for (let i = 0; i < items.length; i++) {
         if (Math.abs(items[i].y - anchorY) <= rowTol) {
@@ -1708,10 +1823,12 @@ function pickPopupCountdown(items, pillSec) {
     }
     if (!rowItems.length) return 0;
 
-    // 先看本行内有没有单项已经完整含 MM:SS
+    // 先看本行内有没有单项已经完整含 MM:SS（去掉人数前缀再判）
     let anchored = [];
     for (let i = 0; i < rowItems.length; i++) {
-        let sec = parseSec(rowItems[i].raw || rowItems[i].text);
+        let sRaw = String(rowItems[i].raw || rowItems[i].text || "")
+            .replace(/[\d０-９]{1,6}[万千百十]?[人入八Aλ]?\s*(?:已|成功|当前)?参[与予]\s*\/?/g, " ");
+        let sec = parseSec(sRaw);
         if (sec >= 2) anchored.push(sec);
     }
     if (anchored.length > 0) {
@@ -1720,22 +1837,22 @@ function pickPopupCountdown(items, pillSec) {
         return mx;
     }
 
-    // 碎片拼接：按横坐标从小到大拼起「155人已参与 / 08 : 27 后开奖」再提纯（解决两个灰框把分/秒拆开）
+    // 碎片拼接：兼容「117人 成功参与 / [04] : [18] 后开奖」与分隔符误识
     rowItems.sort(function (a, b) { return a.x - b.x; });
     let merged = "";
     for (let i = 0; i < rowItems.length; i++) {
         merged += (rowItems[i].raw || rowItems[i].text || "") + " ";
     }
-    // 去掉「155人已参与」这一串参与人数数字，避免把人数粘进分钟
     let cleanRow = merged
+        .replace(/[\[\]【】()（）]/g, " ")
+        .replace(/(\d)\s*[|!]\s*(\d{2})/g, "$1:$2")
         .replace(/[Oo〇○]/g, "0")
-        .replace(/[lI|!]/g, "1")
-        .replace(/：/g, ":")
-        .replace(/[\d０-９]{1,6}[万千百十]?[人入八Aλ]?\s*已参[与予]\s*\/?/g, " ");
+        .replace(/[lI]/g, "1")
+        .replace(/[：﹕]/g, ":")
+        .replace(/[\d０-９]{1,6}[万千百十]?[人入八Aλ]?\s*(?:已|成功|当前)?参[与予]\s*\/?/g, " ");
     let secM = parseSec(cleanRow);
     if (secM >= 2) return secM;
-    // 终极匹配：紧邻「后开奖」前的「两位数 + 分隔/空格 + 两位数」
-    let mSplit = cleanRow.replace(/\s+/g, " ").match(/(\d{1,2})\s*[:：.\s]\s*(\d{2})\s*(?:后开奖|后结束|后截止|后|$)/);
+    let mSplit = cleanRow.replace(/\s+/g, " ").match(/(\d{1,2})\s*[:：.,;·\-—_\s]{1,4}\s*(\d{2})\s*(?:后开奖|后结束|后截止|后|$)/);
     if (mSplit) {
         let mm = parseInt(mSplit[1], 10), ss = parseInt(mSplit[2], 10);
         if (mm <= 20 && ss < 60 && (mm * 60 + ss) >= 2) return mm * 60 + ss;
@@ -1796,8 +1913,8 @@ function readPopupDetail(pillSec) {
     // 【v32】弹窗无「未达成」且无评论按钮时，「已达成」也是强已报名证据（兼容 1/2 行任务已报名截图）
     if (!hasTodo && !joinBtn && full.indexOf("已达成") !== -1) joinedStrong = true;
     let statless = full
-        .replace(/已参[与予](人数|用户数)[^\u4e00-\u9fa5]{0,4}[\d０-９]{0,6}/g, "")
-        .replace(/[\d０-９]{1,6}(?:[.,][\d０-９]+)?[万千百十]?[^\u4e00-\u9fa5]{0,4}[人入八Aλ]?[^\u4e00-\u9fa5]{0,4}已参[与予]/g, "");
+        .replace(/(?:已|成功|当前)?参[与予](人数|用户数)[^\u4e00-\u9fa5]{0,4}[\d０-９]{0,6}/g, "")
+        .replace(/[\d０-９]{1,6}(?:[.,][\d０-９]+)?[万千百十]?[^\u4e00-\u9fa5]{0,4}[人入八Aλ]?[^\u4e00-\u9fa5]{0,4}(?:已|成功|当前)?参[与予]/g, "");
     let joinedLoose = (statless.indexOf("已参与") !== -1 || statless.indexOf("已参予") !== -1);
     let joinedFlag = !hasTodo && (joinedStrong || joinedLoose);
     let joinedWeak = (!joinedStrong && !hasTodo && joinedLoose);
@@ -1861,28 +1978,51 @@ function readPopupTimeRetry(room, bag, dPre) {
     let nodeSec = readPopupCountdownNodeFast();
     if (nodeSec > 0) return { sec: nodeSec, d: d };
 
-    // ① 【v30】针对 1/2/3 行任务引起的时间行上下位移，先直框右侧「已参与 / MM:SS 后开奖」高发带(0.41~0.60H, 0.35~0.98W)做 2.4× 微距 OCR
+    let meta = { anchorY: 0 };
+    if (d.items && d.items.length) pickPopupCountdown(d.items, 0, meta);
+
+    // ① 2.4× 微距 OCR（覆盖 1/2/3 行任务偏移）
     try {
         let itemsFast = ocrRegion(Math.floor(W * 0.35), Math.floor(H * 0.410),
             Math.floor(W * 0.63), Math.floor(H * 0.190), 2.4);
-        let secF = pickPopupCountdown(itemsFast, 0);
+        let secF = pickPopupCountdown(itemsFast, 0, meta);
         if (secF > 0) return { sec: secF, d: d };
     } catch (e) { }
 
-    // ② 原地重读整弹窗（弹窗渐显，400~650ms 后往往出来）
+    // ② 【v43-2.2】高对比反相二值化微距（专治暗紫底小方框 [04] : [18] 白字难认）
+    try {
+        let ay = meta.anchorY || 0;
+        let stripT = ay > 0 ? Math.max(Math.floor(H * 0.35), ay - Math.floor(H * 0.042)) : Math.floor(H * 0.410);
+        let stripH = ay > 0 ? Math.floor(H * 0.084) : Math.floor(H * 0.190);
+        let itemsC1 = ocrRegionContrast(Math.floor(W * 0.38), stripT, Math.floor(W * 0.60), stripH, 3.0, 115);
+        let secC1 = pickPopupCountdown(itemsC1, 0, meta);
+        if (secC1 > 0) return { sec: secC1, d: d };
+
+        let stripT2 = meta.anchorY > 0 ? Math.max(Math.floor(H * 0.35), meta.anchorY - Math.floor(H * 0.036)) : Math.floor(H * 0.430);
+        let stripH2 = meta.anchorY > 0 ? Math.floor(H * 0.072) : Math.floor(H * 0.150);
+        let itemsC2 = ocrRegionContrast(Math.floor(W * 0.62), stripT2, Math.floor(W * 0.34), stripH2, 3.0, 160);
+        let secC2 = pickPopupCountdown(itemsC2, 0, { allowBarePair: true });
+        if (secC2 > 0) return { sec: secC2, d: d };
+    } catch (e) { }
+
+    // ③ 原地重读整弹窗（弹窗渐显，380~560ms 后往往出来）
     for (let i = 0; i < 2; i++) {
-        pauseSleep(random(400, 620));
+        pauseSleep(random(380, 560));
         d = readPopupDetail(0);
         if (d.minSec > 0) return { sec: d.minSec, d: d };
     }
 
-    // ③ 宽带 2.4× 微距 OCR：覆盖 0.310~0.630H（囊括所有不同任务行数带来的位置偏移）
+    // ④ 宽带 2.4× + 高对比兜底（覆盖 0.310~0.630H）
     try {
         let top = Math.floor(H * 0.310);
         let hh = Math.floor(H * 0.320);
         let items = ocrRegion(0, top, W, hh, 2.4);
-        let sec = pickPopupCountdown(items, 0);
+        let sec = pickPopupCountdown(items, 0, meta);
         if (sec > 0) return { sec: sec, d: d };
+
+        let itemsW = ocrRegionContrast(Math.floor(W * 0.35), top, Math.floor(W * 0.63), hh, 2.6, 120);
+        let secW = pickPopupCountdown(itemsW, 0, meta);
+        if (secW > 0) return { sec: secW, d: d };
     } catch (e) { }
     return { sec: 0, d: d };
 }
