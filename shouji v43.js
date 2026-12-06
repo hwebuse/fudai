@@ -2,7 +2,7 @@
 
 /**
  * ============================================================================
- * 抖音福袋助手 · 全面屏手机版 Shouji v43（基于 leidian v43-1分钟-2 v2.3 对 20:9 全面屏校准）
+ * 抖音福袋助手 · 全面屏手机版 Shouji v43-1.1（20:9 全面屏校准 + 无阻塞极速切房/扫袋/开奖关窗）
  * ============================================================================
  *
  * 基于 v43 全部实机视觉识别、雷电 1080x1920 防误触、弹窗读秒与下播脱困底座重构调度：
@@ -64,9 +64,18 @@ let storage = storages.create("dsfudai_shouji_v43");
             storage.put("v43_1min_inited", true);
         }
         if (!storage.get("v43_1min_v2_inited", false)) {
-            // 【1分钟-2】手动「验」默认验完立即交回主循环（verifyHoldSec 改为 0 秒，不再原地干等 8 秒）
             storage.put("verifyHoldSec", 0);
             storage.put("v43_1min_v2_inited", true);
+        }
+        if (!storage.get("shouji_v43_v2_opt", false)) {
+            // 【手机20:9校准】若沿用了雷电 18%/150ms 易滑空参数，自动升为手机推荐 22%/190ms
+            let curSp = parseInt(storage.get("swipePct", 0), 10) || 0;
+            let curMs = parseInt(storage.get("swipeMs", 0), 10) || 0;
+            if (curSp <= 0 || (curSp === 18 && (curMs <= 0 || curMs === 150))) {
+                storage.put("swipePct", 22);
+                storage.put("swipeMs", 190);
+            }
+            storage.put("shouji_v43_v2_opt", true);
         }
     } catch (e) { }
 })();
@@ -154,7 +163,7 @@ const SWIPE_PCT_MAX = 23;
 
 // 常规滑动距离（已封顶），所有「按设置滑」的地方都必须走这个函数
 function swipePctCfg() {
-    return Math.min(SWIPE_PCT_MAX, cfgNum("swipePct", 18, 8, 45));
+    return Math.min(SWIPE_PCT_MAX, cfgNum("swipePct", 22, 8, 45));
 }
 
 // ==================== 1. UI 配置界面 ====================
@@ -179,8 +188,8 @@ ui.layout(
                     <text text="填了关键词：哪怕目标排在第4、第6格也会精准只守这几家，路过无关房自动跳过；留空：启动时所在房自动为1号，也可随时手动滑去任意房点浮窗「选」设为目标。" textSize="10sp" textColor="#888888" marginTop="1" marginBottom="3"/>
                     <horizontal gravity="center_vertical">
                         <text text="进房等福袋" textSize="12sp" w="95dp"/>
-                        <input id="enterWaitSec" inputType="number" text="{{storage.get('enterWaitSec','16')}}" w="46dp" textSize="12sp" gravity="center"/>
-                        <text text="秒（推荐 16；实测 12~15 秒才出袋，别低于 15）" textSize="11sp" textColor="#666666"/>
+                        <input id="enterWaitSec" inputType="number" text="{{storage.get('enterWaitSec','15')}}" w="46dp" textSize="12sp" gravity="center"/>
+                        <text text="秒（推荐 14~16；快手速可设 12，最低 10）" textSize="11sp" textColor="#666666"/>
                     </horizontal>
                     <horizontal gravity="center_vertical">
                         <text text="纯字防误点延迟" textSize="12sp" w="95dp"/>
@@ -310,11 +319,11 @@ ui.layout(
 
             <card w="*" h="auto" margin="0 4" cardCornerRadius="8dp" cardElevation="2dp" contentPadding="10">
                 <vertical>
-                    <text text="五、设备适配（雷电 1080×1920）" textStyle="bold" textColor="#333333" textSize="13sp" marginBottom="4"/>
+                    <text text="五、设备适配（全面屏手机 20:9）" textStyle="bold" textColor="#333333" textSize="13sp" marginBottom="4"/>
                     <horizontal gravity="center_vertical">
                         <text text="滑动距离" textSize="12sp" w="95dp"/>
-                        <input id="swipePct" inputType="number" text="{{storage.get('swipePct','18')}}" w="42dp" textSize="12sp" gravity="center"/>
-                        <text text="% 屏幕高度（推荐 18；上限 23）" textSize="10.5sp" textColor="#666666"/>
+                        <input id="swipePct" inputType="number" text="{{storage.get('swipePct','22')}}" w="42dp" textSize="12sp" gravity="center"/>
+                        <text text="% 屏幕高度（手机推荐 22；上限 23）" textSize="10.5sp" textColor="#666666"/>
                     </horizontal>
                     <text text="超过 23% 抖音会把手势交给外层容器，直接滑到「随机直播间」—— 之后读到的房名和福袋全是别人的。所以这一项、以及「滑空后 +6% 再试一次」的补救滑，都封顶 23%。" textSize="10sp" textColor="#888888" marginTop="1"/>
                     <horizontal gravity="center_vertical">
@@ -325,8 +334,8 @@ ui.layout(
                     <text text="只在「只剩最后一间房、上下都翻不动」时用：用这个距离冲出关注流再滑回来。实测 18% 冲不动、30% 可以。" textSize="10sp" textColor="#888888" marginTop="1"/>
                     <horizontal gravity="center_vertical">
                         <text text="滑动时长" textSize="12sp" w="95dp"/>
-                        <input id="swipeMs" inputType="number" text="{{storage.get('swipeMs','150')}}" w="42dp" textSize="12sp" gravity="center"/>
-                        <text text="毫秒（手机 100~300 都行，模拟器 130~180 最稳）" textSize="10.5sp" textColor="#666666"/>
+                        <input id="swipeMs" inputType="number" text="{{storage.get('swipeMs','190')}}" w="42dp" textSize="12sp" gravity="center"/>
+                        <text text="毫秒（手机推荐 180~240，不易滑空）" textSize="10.5sp" textColor="#666666"/>
                     </horizontal>
                     <Switch id="fastTravelToggle" text="快速转场（位置已知就连滑过去，中间房不停下来识别）" checked="{{storage.get('fastTravel', true)}}" textSize="12sp" marginTop="3"/>
                     <text text="关掉后恢复逐格走：每经过一间房都读店名 + 查弹窗，一格慢 2~3 秒，但更不容易滑过头。" textSize="10sp" textColor="#888888" marginBottom="2"/>
@@ -431,7 +440,10 @@ let lastLikeAt = 0;         // 上一轮点赞的开始时间
 let likeSkipUntil = 0;      // 长静默截止时间（「在看，手没动」）
 let likeBursts = [];        // 最近一小时每轮点赞的开始时间（做小时上限）
 let likeAnchor = null;      // 拇指锚点：跨轮次保持，顺着一个方向慢慢挪
-let lastNavAt = 0;          // 最近一次换房（滑动/进列表/按名字导航）的时间戳
+let lastNavAt = 0;
+let _inTitleCheck = false;
+let _titleCache = { at: 0, strict: "", loose: "" };
+function dropTitleCache() { _titleCache.at = 0; _titleCache.strict = ""; _titleCache.loose = ""; }          // 最近一次换房（滑动/进列表/按名字导航）的时间戳
 let lastBackNavAt = 0;      // 【v29】最近一次系统 back() 的时刻（防止短时间连按两次退到推荐流）
 let lastLiveUiHitAt = 0;    // 【v29】最近一次确认在直播间内（锚点命中）的时刻
 let logPath = "";
@@ -441,6 +453,7 @@ function markNav() {
     lastFeedCheckAt = 0;
     lastListChkAt = 0;
     _lastOpenedPopup = null;
+    dropTitleCache();
 }
 
 // 【v11】浮窗手动干预（上/下/验）。
@@ -597,6 +610,7 @@ function safeClick(x, y, off, fast) {
     let nearFw = !!floatWindow && (tx > W * 0.55 && ty > H * 0.14 && ty < H * 0.62);
     if (nearFw) { try { floatWindow.setTouchable(false); } catch (e) { } sleep(45); }
 
+    dropTitleCache();
     try { press(tx, ty, random(40, 80)); } catch (e) { }
     dropFrame();
 
@@ -624,9 +638,9 @@ function cfgNum(key, def, lo, hi) {
  * 抖音容易判成「快速轻扫」而不翻页。距离和时长一起放大，速度才一致。
  */
 function swipeOnePct(dirn, pct, msBase, yBias) {
-    pct = Math.max(8, Math.min(60, pct || 18));
-    let ms = msBase || cfgNum("swipeMs", 150, 60, 900);
-    let base = cfgNum("swipePct", 18, 8, 45);   // 只用来「按距离等比放大时长」，不吃 23% 的封顶
+    pct = Math.max(8, Math.min(60, pct || 22));
+    let ms = msBase || cfgNum("swipeMs", 190, 60, 900);
+    let base = cfgNum("swipePct", 22, 8, 45);   // 只用来「按距离等比放大时长」，不吃 23% 的封顶
     if (base > 0 && Math.abs(pct - base) > 0.5) ms = Math.round(ms * pct / base);
     ms = Math.max(90, Math.min(900, ms));
     let dist = Math.floor(H * pct / 100);
@@ -644,6 +658,7 @@ function swipeOnePct(dirn, pct, msBase, yBias) {
         : Math.min(Math.floor(H * 0.88), yStart + dist);
     // 时长加 ±15% 抖动，避免每次手势一模一样被判定为脚本
     let d = Math.floor(ms * (0.85 + Math.random() * 0.30));
+    dropTitleCache();
     try {
         swipe(sx, yStart, ex, yEnd, d);
     } catch (e) { }
@@ -1122,10 +1137,13 @@ function isPlausibleTitle(nm) {
     for (let i = 0; i < kws.length; i++) {
         if (nm.indexOf(kws[i]) !== -1) return true;
     }
-    // 允许普通主播昵称（只要确实在直播间内且不是推荐流标签）
+    // 允许普通主播昵称（优先零 OCR 底栏判定，避免递归/全树阻塞）
     if (/^[\u4e00-\u9fa5A-Za-z0-9]{2,12}$/.test(nm)) {
-        if (typeof feedUiHit === "function" && !feedUiHit(false)) {
-            if (nm.length <= 4 || (typeof liveRoomUiHit === "function" && liveRoomUiHit())) return true;
+        if (typeof hasLiveInputQuick === "function" && hasLiveInputQuick() && nm.length <= 8) return true;
+        if (!_inTitleCheck && typeof feedUiHit === "function" && !feedUiHit(false)) {
+            if (nm.length <= 4) return true;
+            _inTitleCheck = true;
+            try { if (typeof liveRoomUiHit === "function" && liveRoomUiHit()) return true; } finally { _inTitleCheck = false; }
         }
         if (typeof titleRejectLog === "function") titleRejectLog(nm);
         return false;
@@ -1202,8 +1220,8 @@ function isCouponOrange(r, g, b) {
 // 在 (cx,cy) 为中心、±hw/±hh 的框里采样，返回粉紫/绯红噪/高光/橙占比（ratio 即纯袋身粉紫占比）
 function pinkDensity(f, cx, cy, hw, hh) {
     let pur = 0, crim = 0, hi = 0, org = 0, tot = 0;
-    let sx = Math.max(5, Math.floor(hw / 4));
-    let sy = Math.max(5, Math.floor(hh / 4));
+    let sx = Math.max(6, Math.floor(hw / 3));
+    let sy = Math.max(5, Math.floor(hh / 3));
     for (let dy = -hh; dy <= hh; dy += sy) {
         for (let dx = -hw; dx <= hw; dx += sx) {
             let x = cx + dx, y = cy + dy;
@@ -1219,7 +1237,7 @@ function pinkDensity(f, cx, cy, hw, hh) {
             if (isBagHighlight(r, g, b)) hi++;
         }
     }
-    if (tot < 20) return { ratio: 0, pur: 0, crim: 0, hi: 0, org: 0 };
+    if (tot < 12) return { ratio: 0, pur: 0, crim: 0, hi: 0, org: 0 };
     return {
         ratio: pur / tot,
         pur: pur / tot,
@@ -1343,7 +1361,7 @@ function noteIconFail(x, y, isNoPopup) {
 function findBagIcon(minX, maxX) {
     let f = getFrame();
     if (!f) return null;
-    // 【手机20:9】收紧核心取样框为 0.09W×0.042H，聚焦 y≈14.5~17.8%（6~9% / 18~20% / 30~38% 槽位）
+    // 【手机20:9 提速】聚焦 y≈13.4%~18.8% 主槽行优先扫 + 禁止纯白字触发全框采样
     let halfW = Math.floor(W * 0.045);
     let halfH = Math.floor(H * 0.021);
     let x1 = Math.max(Math.floor(W * 0.012), minX || 0) + halfW;
@@ -1357,19 +1375,30 @@ function findBagIcon(minX, maxX) {
     let stepX = Math.max(8, Math.floor(halfW / 5));
     let stepY = Math.max(7, Math.floor(halfH / 5));
     let best = null;
-    for (let y = y1; y <= y2; y += stepY) {
-        for (let x = x1; x <= x2; x += stepX) {
-            if (isBadIconX(x, y)) continue;
-            let c = null;
-            try { c = f.pixel(x, y); } catch (e) { continue; }
-            if (!c) continue;
-            let cr = colors.red(c), cg = colors.green(c), cb = colors.blue(c);
-            if (!isBagPurple(cr, cg, cb) && !isBagHighlight(cr, cg, cb)) continue;
-            let d = pinkDensity(f, x, y, halfW, halfH);
-            let sc = scoreBagCandidate(f, x, y, d);
-            if (sc < 0) continue;
-            if (!best || sc > best.score) best = { x: x, y: y, ratio: d.ratio, org: d.org, score: sc };
+    let yMain1 = Math.max(y1, Math.floor(H * 0.136));
+    let yMain2 = Math.min(y2, Math.floor(H * 0.186));
+    function _scanBandY(ya, yb) {
+        for (let y = ya; y <= yb; y += stepY) {
+            for (let x = x1; x <= x2; x += stepX) {
+                if (isBadIconX(x, y)) continue;
+                let c = null;
+                try { c = f.pixel(x, y); } catch (e) { continue; }
+                if (!c) continue;
+                let cr = colors.red(c), cg = colors.green(c), cb = colors.blue(c);
+                let isP = isBagPurple(cr, cg, cb);
+                let isTintHi = !isP && isBagHighlight(cr, cg, cb) && (cr - cg) >= 12 && (cb - cg) >= 10;
+                if (!isP && !isTintHi) continue;
+                let d = pinkDensity(f, x, y, halfW, halfH);
+                let sc = scoreBagCandidate(f, x, y, d);
+                if (sc < 0) continue;
+                if (!best || sc > best.score) best = { x: x, y: y, ratio: d.ratio, org: d.org, score: sc };
+            }
         }
+    }
+    if (yMain2 >= yMain1) _scanBandY(yMain1, yMain2);
+    if (!best || best.score < 0.24) {
+        if (y1 < yMain1) _scanBandY(y1, Math.min(yMain1 - stepY, y2));
+        if (y2 > yMain2) _scanBandY(Math.max(yMain2 + stepY, y1), y2);
     }
     if (!best) return null;
     return {
@@ -1457,9 +1486,11 @@ function findFudai(light, minX, preIcon) {
         icon.state = "";
         // 上框扩展区（0.322~0.470W，如展开券把袋挤到 x=35~40%）：需严格高密低橙且不落在下方横幅区
         if (icon.x > W * C.scanXCore || icon.y > H * C.iconYDeep) {
-            if ((icon.iconRatio || 0) >= (icon.y > H * C.iconYDeep ? 0.185 : 0.175) &&
-                (icon.org || 0) <= 0.015 &&
-                !(icon.x > W * C.scanXCore && icon.y > H * 0.182)) {
+            let coreAccept = (icon.iconRatio || 0) >= (icon.y > H * C.iconYDeep ? 0.185 : 0.175) &&
+                (icon.org || 0) <= 0.015 && !(icon.x > W * C.scanXCore && icon.y > H * 0.182);
+            let strongDualSlot = (icon.x > W * C.scanXCore && icon.y <= H * 0.182 &&
+                (icon.score || 0) >= 0.35 && (icon.iconRatio || 0) >= 0.165 && (icon.org || 0) <= 0.030);
+            if (coreAccept || strongDualSlot) {
                 icon.src = icon.x > W * C.scanXCore ? "iconHigh" : "icon";
                 return icon;
             }
@@ -1613,7 +1644,7 @@ function hasPinkIcon(x, y) {
  *   取「洋红最密、橙又不多」的那一点（score = ratio - org*0.8）。
  * 返回 null = 这一段根本没有洋红袋身 → 这趟不点（宁可漏一次开窗，也不点券）。
  */
-function refineBagPoint(c) {
+function refineBagPoint(c, fastLocal) {
     if (!c || !c.x) return null;
     if (!W || !H || W < 100 || H < 100) return null;
     let f = getFrame(400);
@@ -1621,15 +1652,22 @@ function refineBagPoint(c) {
     let halfW = Math.floor(W * 0.045);
     let halfH = Math.floor(H * 0.021);
     let cy = c.y || Math.floor(H * 0.160);
+    if (fastLocal) {
+        let d0 = pinkDensity(f, Math.floor(c.x), Math.floor(cy), halfW, halfH);
+        let sc0 = scoreBagCandidate(f, Math.floor(c.x), Math.floor(cy), d0);
+        if (sc0 >= 0.22 && d0.ratio >= C.bagPinkMin && d0.org <= d0.ratio) {
+            return { x: Math.floor(c.x), y: Math.floor(cy), ratio: d0.ratio, org: d0.org, dx: 0, score: sc0 };
+        }
+    }
     let lo = Math.max(Math.floor(W * 0.015), Math.floor(W * 0.012) + halfW);
     let hi = Math.floor(W * C.scanXMax) - halfW;
-    let stepX = Math.max(4, Math.floor(W * 0.008));
-    let span = Math.floor(W * 0.14);
+    let stepX = Math.max(5, Math.floor(W * 0.010));
+    let span = fastLocal ? Math.floor(W * 0.06) : Math.floor(W * 0.12);
     let pool = [];
     let ys = [cy];
     let yTopBag = Math.floor(H * 0.142), yBotBag = Math.floor(H * 0.178);
     let cyFixed = Math.floor(H * (cy > H * C.iconYDeep ? 0.224 : 0.160));
-    if (Math.abs(cyFixed - cy) > 2) ys.push(cyFixed);
+    if (!fastLocal && Math.abs(cyFixed - cy) > 2) ys.push(cyFixed);
     let cyTopCenter = Math.floor(H * 0.160);
     if ((cy > yBotBag || cy < yTopBag) && Math.abs(cyTopCenter - cy) > 2 && Math.abs(cyTopCenter - cyFixed) > 2) {
         ys.push(cyTopCenter);
@@ -1669,29 +1707,23 @@ let lastProductEscAt = 0;
 
 function hasLiveInputQuick() {
     try {
-        if (textContains("说点什么").findOnce() || descContains("说点什么").findOnce() ||
-            textContains("聊两句").findOnce()) return true;
+        let yB = Math.floor(H * 0.84);
+        if (textMatches(/^[\s\S]*(?:说点什么|聊两句)[\s\S]*$/).boundsInside(0, yB, W, H).findOnce()) return true;
+        if (descContains("说点什么").boundsInside(0, yB, W, H).findOnce()) return true;
     } catch (e) { }
     return false;
 }
 
-/**
- * 【v32】识别是否误入「热卖商品半屏卡(图1)」或「全屏商品图集大图(图2)」。
- *   图2 特征：「找同款」/「直播间同价」
- *   图1 特征：「进店 + 客服」/「加入购物车」/「立即购买」/「券后价」(无直播间「说点什么」)
- */
 function detectProductOverlay(deep) {
+    if (hasLiveInputQuick()) return "";
     try {
-        if (textContains("找同款").findOne(18) || descContains("找同款").findOne(18) ||
-            textContains("直播间同价").findOne(18) || descContains("直播间同价").findOne(18)) {
+        if (textMatches(/^[\s\S]*(?:找同款|直播间同价)[\s\S]*$/).findOnce() ||
+            descMatches(/^[\s\S]*(?:找同款|直播间同价)[\s\S]*$/).findOnce()) {
             return "PRODUCT_GALLERY";
         }
-        let hasShop = !!(textContains("进店").findOne(15) || descContains("进店").findOne(15));
-        let hasCs = !!(textContains("客服").findOne(15) || descContains("客服").findOne(15));
-        let hasQhj = !!(textContains("券后价").findOne(15) || descContains("券后价").findOne(15));
-        let hasBuy = !!(textContains("加入购物车").findOne(15) || textContains("立即购买").findOne(15));
-        if (hasShop && hasCs) return "PRODUCT_SHEET";
-        if ((hasQhj || hasBuy) && !hasLiveInputQuick()) return "PRODUCT_SHEET";
+        if (textMatches(/^[\s\S]*(?:券后价|加入购物车|立即购买)[\s\S]*$/).findOnce()) return "PRODUCT_SHEET";
+        let hasShop = !!(textContains("进店").findOnce() || descContains("进店").findOnce());
+        if (hasShop && (textContains("客服").findOnce() || descContains("客服").findOnce())) return "PRODUCT_SHEET";
     } catch (e) { }
     if (!deep) return "";
     try {
@@ -2120,8 +2152,7 @@ let MONTHPAY_KWS = ["抖音月付", "领月付额度", "月付新客专享", "�
 /** 最便宜的一步：只看无障碍节点。主循环每轮都会调，必须控制在几十毫秒内。 */
 function monthPayNodeHit() {
     try {
-        if (textContains("抖音月付").findOne(24)) return true;
-        if (textContains("领月付额度").findOne(24)) return true;
+        if (textMatches(/^[\s\S]*(?:抖音月付|领月付额度)[\s\S]*$/).findOnce()) return true;
     } catch (e) { }
     return false;
 }
@@ -2248,27 +2279,30 @@ let _lastPopupClosedAt = 0;
 function popupLikelyOpenQuick() {
     if (popupBlockingQuick()) return true;
     try {
-        if (textContains("超级福袋").findOnce() || textContains("请勿离开直播间").findOnce()) return true;
-        if (textContains("任务已完成").boundsInside(0, Math.floor(H * 0.40), W, H).findOnce()) return true;
-        if (textContains("开奖结束").boundsInside(0, Math.floor(H * 0.30), W, Math.floor(H * 0.90)).findOnce()) return true;
-        if (textContains("本场已结束").boundsInside(0, Math.floor(H * 0.30), W, Math.floor(H * 0.90)).findOnce()) return true;
+        if (textMatches(/^[\s\S]*(?:超级福袋|请勿离开直播间|任务已完成|开奖结束|本场已结束)[\s\S]*$/)
+            .boundsInside(0, Math.floor(H * 0.35), W, H).findOnce()) return true;
     } catch (e) { }
     if (findJoinButtonByBand()) return true;
-    let pb = findPinkButton();
-    if (pb && !isPinkCheckSuppressed(pb, false)) {
-        let vm = verifyBlockingPopupModal(pb);
-        return !!(vm && vm.ok);
+    let liveInput = hasLiveInputQuick();
+    if (!liveInput) {
+        let pb = findPinkButton();
+        if (pb && !isPinkCheckSuppressed(pb, false)) {
+            let vm = verifyBlockingPopupModal(pb);
+            return !!(vm && vm.ok);
+        }
+    } else {
+        return false;
     }
-    // 直播间输入栏「说点什么」已在且上方无任何弹窗节点/红钮/粉钮 → 零 OCR 秒判定已关闭
-    if (hasLiveInputQuick()) return false;
-    // 【手机20:9】扫弹窗顶部标题窄带 0.43~0.60H（1任务标题在 0.54H 左右）
+    // 【手机20:9 防误判】扫弹窗标题窄带 0.43~0.60H，必须满足强弹窗组合词才认定开窗
     try {
         let hdr = ocrRegion(0, Math.floor(H * 0.43), W, Math.floor(H * 0.17), 1.0);
-        for (let i = 0; i < hdr.length; i++) {
-            let t = hdr[i].text || "";
-            if (t.indexOf("超级福袋") !== -1 || t.indexOf("完成任务") !== -1 || t.indexOf("福袋奖品") !== -1 ||
-                t.indexOf("开奖结束") !== -1 || t.indexOf("本场已结束") !== -1 || t.indexOf("已开奖") !== -1) return true;
-        }
+        let hs = "";
+        for (let i = 0; i < hdr.length; i++) hs += (hdr[i].text || "") + " ";
+        hs = hs.replace(/\s+/g, "");
+        if (hs.indexOf("开奖结束") !== -1 || hs.indexOf("本场已结束") !== -1 || hs.indexOf("查看全部名单") !== -1 ||
+            hs.indexOf("未中奖") !== -1 || hs.indexOf("好运在路上") !== -1) return true;
+        if (hs.indexOf("超级福袋") !== -1 && (hs.indexOf("完成任务") !== -1 || hs.indexOf("福袋奖品") !== -1 ||
+            hs.indexOf("抽取奖品") !== -1 || hs.indexOf("后开奖") !== -1)) return true;
     } catch (e) { }
     return false;
 }
@@ -2418,7 +2452,7 @@ function ensurePopupOpen(room, bag, opts) {
     // 【v19 戊】点前像素复核：把落点吸到洋红袋心上（券和袋并排时这一下是关键）。
     //   关掉开关 = 退回 v18 行为（只在排查时用）。
     if (storage.get("strictClickGuard", true)) {
-        let rp = refineBagPoint(cand);
+        let rp = refineBagPoint(cand, cand.src === "icon" || cand.src === "iconHigh");
         if (!rp) {
             // 再给 250ms：可能正卡在渲染中间帧，重取一次
             pauseSleep(250);
@@ -2470,21 +2504,19 @@ function ensurePopupOpen(room, bag, opts) {
             dropFrame();
             clickedAny = true;
             if (fastWait) {
-                // 【1分钟-2】手动「验」快速开窗：200ms 起按 45ms 轮询弹窗特征，一旦弹出立刻截帧识别（上限 460ms）
-                pauseSleep(200);
+                pauseSleep(190);
                 let wt0 = Date.now();
-                while (Date.now() - wt0 < 260) {
+                while (Date.now() - wt0 < 250) {
                     if (hasFudaiPopupNodeQuick() || findJoinButtonByBand()) break;
                     sleep(45);
                 }
                 dropFrame();
             } else {
-                // 【v43-2.3】340ms 起轮询弹窗特征（上限 820ms），既能快接已弹弹窗又能等住双12/网络慢帧
-                pauseSleepManual(340);
+                pauseSleepManual(220);
                 let wt1 = Date.now();
-                while (Date.now() - wt1 < 480) {
-                    if (hasFudaiPopupNodeQuick() || findJoinButtonByBand() || findKnowNode() || monthPayNodeHit()) break;
-                    sleep(60);
+                while (Date.now() - wt1 < 460) {
+                    if (hasFudaiPopupNodeQuick() || findJoinButtonByBand() || monthPayNodeHit()) break;
+                    sleep(50);
                 }
                 dropFrame();
             }
@@ -4539,8 +4571,9 @@ function listPageQuick() {
  *     ③ 结构兜底：≥2 个「卖货」标签且分处两列（只有这个 2 列卡片列表才有）
  */
 function isLiveList() {
+    if (hasLiveInputQuick()) return false;
     try {
-        let n = textContains("正在直播").boundsInside(0, 0, W, Math.floor(H * 0.20)).findOne(150);
+        let n = textContains("正在直播").boundsInside(0, 0, W, Math.floor(H * 0.20)).findOnce();
         if (n) return true;
     } catch (e) { }
     try {
@@ -4572,52 +4605,69 @@ function isLiveList() {
     return false;
 }
 
-function readTitleNodeOnly() {
-    // 无障碍节点读店名（零 OCR，用于常规读名与 waitBagInRoom 轻量感知手动滑房）
+function _scoreTitleNodes(nodes, looseMode) {
+    if (!nodes || !nodes.length) return "";
+    let best = "", bestScore = -1;
+    for (let i = 0; i < nodes.length; i++) {
+        let t = "";
+        try { t = (nodes[i].text() || nodes[i].desc() || "").trim(); } catch (e) { continue; }
+        if (!t || t.length < 2 || t.length > 22) continue;
+        if (isNoiseTitle(t)) continue;
+        let nm = cleanName(t);
+        if (looseMode) {
+            if (!nm || nm.length < 2 || /^[0-9\s:：.]+$/.test(nm)) continue;
+        } else {
+            if (!isPlausibleTitle(nm)) continue;
+        }
+        let sc = 0;
+        if (looseMode) {
+            if (/店$|旗舰$|官方$|户外$|渔具$|钓具$/.test(nm)) sc += 3;
+        } else {
+            if (/旗舰店$|专卖店$|专营店$|官方店$|渔具店$|钓具店$|店$/.test(nm)) sc += 3;
+        }
+        if (nm.indexOf("旗舰") !== -1 || nm.indexOf("官方") !== -1 || nm.indexOf("户外") !== -1) sc += 2;
+        sc += Math.min(nm.length, 10) / 10;
+        if (sc > bestScore) { bestScore = sc; best = nm; }
+    }
+    return best ? canonicalTitle(best) : "";
+}
+
+function readTitleNodeOnly(fastOnly) {
+    let bx = Math.floor(W * 0.72), by1 = Math.floor(H * 0.015), by2 = Math.floor(H * 0.115);
     try {
-        let nodes = className("android.widget.TextView").boundsInside(
-            0, Math.floor(H * 0.015), Math.floor(W * 0.70), Math.floor(H * 0.095)).find();
-        if (nodes && nodes.length) {
-            let best = "", bestScore = 0;
-            for (let i = 0; i < nodes.length; i++) {
-                let t = "";
-                try { t = nodes[i].text() || ""; } catch (e) { continue; }
-                if (isNoiseTitle(t)) continue;
-                let nm = cleanName(t);
-                if (!isPlausibleTitle(nm)) continue;
-                // 按“像一个完整店名”打分：以“店”结尾 +3，含 旗舰/官方/户外 +2
-                let sc = 0;
-                if (/旗舰店$|专卖店$|专营店$|官方店$|渔具店$|钓具店$|店$/.test(nm)) sc += 3;
-                if (nm.indexOf("旗舰") !== -1 || nm.indexOf("官方") !== -1 || nm.indexOf("户外") !== -1) sc += 2;
-                sc += Math.min(nm.length, 10) / 10;
-                if (sc > bestScore) { bestScore = sc; best = nm; }
-            }
-            if (best) return canonicalTitle(best);
+        let res = _scoreTitleNodes(className("android.widget.TextView").boundsInside(0, by1, bx, by2).find(), false);
+        if (res) return res;
+        if (!fastOnly) {
+            let resT = _scoreTitleNodes(textMatches(/^.{2,22}$/).boundsInside(0, by1, bx, by2).find(), false);
+            if (resT) return resT;
+            let resD = _scoreTitleNodes(descMatches(/^.{2,22}$/).boundsInside(0, by1, bx, by2).find(), false);
+            if (resD) return resD;
         }
     } catch (e) { }
     return "";
 }
 
 function readTitle() {
-    // 1) 先用无障碍节点读店名：节点里的文字是精确的，不会把“领路人官方旗舰店”读成“领铃方店”
-    let nodeNm = readTitleNodeOnly();
-    if (nodeNm) return nodeNm;
-
-    // 2) 节点读不到再走 OCR
-    let L = Math.floor(W * C.titleL);
-    let T = Math.floor(H * C.titleT);
-    let Wd = Math.floor(W * C.titleW);
-    let Hd = Math.floor(H * C.titleH);
-    let items = ocrRegion(L, T, Wd, Hd, 1.35);
+    let now = Date.now();
+    if (_titleCache.strict && (now - _titleCache.at) <= 400) return _titleCache.strict;
+    let nodeNm = readTitleNodeOnly(false);
+    if (nodeNm) {
+        _titleCache.at = Date.now(); _titleCache.strict = nodeNm; _titleCache.loose = nodeNm;
+        return nodeNm;
+    }
+    let L = Math.floor(W * C.titleL), T = Math.floor(H * C.titleT);
+    let Wd = Math.floor(W * C.titleW), Hd = Math.floor(H * C.titleH);
+    let items = ocrRegion(L, T, Wd, Hd, W >= 900 ? 1.0 : 1.35);
     let s = "";
     for (let i = 0; i < items.length; i++) {
         if (isNoiseTitle(items[i].text)) continue;
         s += items[i].text;
     }
     let nm = cleanName(s);
-    // 不像店名的直接丢弃（比如读到了 AutoJs 界面或别的 App 的文字）
     if (!isPlausibleTitle(nm)) return "";
-    return canonicalTitle(nm);
+    let outNm = canonicalTitle(nm);
+    if (outNm) { _titleCache.at = Date.now(); _titleCache.strict = outNm; _titleCache.loose = outNm; }
+    return outNm;
 }
 
 // ==================== 10.5 位置守卫（v8 新增） ====================
@@ -5089,14 +5139,20 @@ function slideByPct(dirn, pct, before, yBias) {
     let b = before || readTitle();
     if (popupLikelyOpenQuick() && isFudaiPopupOpenFast()) closePopup();
     swipeOnePct(dirn, pct, null, yBias);
-    markNav();                  // 换房计时：清空推荐流/列表旧缓存 + 清除旧弹窗缓存
+    markNav();
     dropFrame();
-    pauseSleep(random(820, 1120));
-    let name = readTitle();
-    if (!name || (b && sameShop(name, b))) {
-        pauseSleep(650);
+    // 【手机20:9 提速】440ms 起轮询标题，翻页到位立刻早退
+    pauseSleep(440);
+    let name = "";
+    for (let k = 0; k < 3; k++) {
+        dropTitleCache();
         name = readTitle();
+        if (name && (!b || !sameShop(name, b))) return name;
+        if (k < 2) pauseSleep(180);
     }
+    pauseSleep(420);
+    dropTitleCache();
+    name = readTitle();
     return name;
 }
 
@@ -5114,42 +5170,30 @@ function slideOne(dirn) {
  *   合法性校验只在「要不要写进 order」时做，不要拿它判翻页。
  */
 function readTitleLoose() {
-    // ① 无障碍节点：精确，优先
+    let now = Date.now();
+    if (_titleCache.loose && (now - _titleCache.at) <= 400) return _titleCache.loose;
+    let bx = Math.floor(W * 0.72), by1 = Math.floor(H * 0.015), by2 = Math.floor(H * 0.115);
     try {
-        let nodes = className("android.widget.TextView").boundsInside(
-            0, Math.floor(H * 0.015), Math.floor(W * 0.70), Math.floor(H * 0.095)).find();
-        if (nodes && nodes.length) {
-            let best = "", bestSc = -1;
-            for (let i = 0; i < nodes.length; i++) {
-                let t = "";
-                try { t = nodes[i].text() || ""; } catch (e) { continue; }
-                if (!t || t.length < 2 || t.length > 16) continue;
-                if (isNoiseTitle(t)) continue;
-                let nm = cleanName(t);
-                if (!nm || nm.length < 2) continue;
-                // 标题带里常混着「关注」「人气 1234」这类短标签，按「像不像店名」打分：
-                if (/^[0-9\s:：.]+$/.test(nm)) continue;
-                let sc = 0;
-                if (/店$|旗舰$|官方$|户外$|渔具$|钓具$/.test(nm)) sc += 3;
-                if (nm.indexOf("旗舰") !== -1 || nm.indexOf("官方") !== -1 || nm.indexOf("户外") !== -1) sc += 2;
-                sc += Math.min(nm.length, 10) / 10;
-                if (sc > bestSc) { bestSc = sc; best = nm; }
-            }
-            if (best) return canonicalTitle(best);
-        }
+        let res = _scoreTitleNodes(className("android.widget.TextView").boundsInside(0, by1, bx, by2).find(), true);
+        if (!res) res = _scoreTitleNodes(textMatches(/^.{2,22}$/).boundsInside(0, by1, bx, by2).find(), true);
+        if (!res) res = _scoreTitleNodes(descMatches(/^.{2,22}$/).boundsInside(0, by1, bx, by2).find(), true);
+        if (res) { _titleCache.at = Date.now(); _titleCache.loose = res; return res; }
     } catch (e) { }
-    // ② OCR 兜底
     try {
         let L = Math.floor(W * C.titleL), T = Math.floor(H * C.titleT);
         let Wd = Math.floor(W * C.titleW), Hd = Math.floor(H * C.titleH);
-        let items = ocrRegion(L, T, Wd, Hd, 1.35);
+        let items = ocrRegion(L, T, Wd, Hd, W >= 900 ? 1.0 : 1.35);
         let acc = "";
         for (let i = 0; i < items.length; i++) {
             if (isNoiseTitle(items[i].text)) continue;
             acc += (items[i].text || "");
         }
         let nm2 = cleanName(acc);
-        if (nm2 && nm2.length >= 2) return canonicalTitle(nm2);
+        if (nm2 && nm2.length >= 2) {
+            let res2 = canonicalTitle(nm2);
+            if (res2) { _titleCache.at = Date.now(); _titleCache.loose = res2; }
+            return res2;
+        }
     } catch (e) { }
     return "";
 }
@@ -5159,15 +5203,19 @@ function slideByPctLoose(dirn, pct, beforeRaw, yBias) {
     waitIfPaused();
     if (popupLikelyOpenQuick() && isFudaiPopupOpenFast()) closePopup();
     swipeOnePct(dirn, pct, null, yBias);
-    lastNavAt = Date.now();
+    markNav();
     dropFrame();
-    pauseSleep(random(760, 1000));
-    let name = readTitleLoose();
-    // 读不到、或和滑之前一模一样（多半是动画还没结束）→ 再等一会儿重读
-    if (!name || (beforeRaw && cleanName(name) === cleanName(beforeRaw))) {
-        pauseSleep(600);
+    pauseSleep(440);
+    let name = "";
+    for (let k = 0; k < 3; k++) {
+        dropTitleCache();
         name = readTitleLoose();
+        if (name && (!beforeRaw || cleanName(name) !== cleanName(beforeRaw))) return name;
+        if (k < 2) pauseSleep(180);
     }
+    pauseSleep(420);
+    dropTitleCache();
+    name = readTitleLoose();
     return name;
 }
 
@@ -5399,11 +5447,8 @@ function verifyBlockingPopupModal(pb) {
         return { ok: true, kind: "RESULT", hint: { btnX: kn.x, btnY: kn.y, btnText: "我知道了" } };
     }
     try {
-        if (textContains("一键发表评论").findOne(22) ||
-            textContains("任务已完成").boundsInside(0, Math.floor(H * 0.40), W, Math.floor(H * 0.96)).findOne(20) ||
-            textContains("超级福袋").boundsInside(0, Math.floor(H * 0.30), W, Math.floor(H * 0.96)).findOne(20) ||
-            textContains("开奖结束").boundsInside(0, Math.floor(H * 0.30), W, Math.floor(H * 0.96)).findOne(20) ||
-            textContains("本场已结束").boundsInside(0, Math.floor(H * 0.30), W, Math.floor(H * 0.96)).findOne(20)) {
+        if (textMatches(/^[\s\S]*(?:一键发表评论|任务已完成|超级福袋|开奖结束|本场已结束)[\s\S]*$/)
+            .boundsInside(0, Math.floor(H * 0.35), W, Math.floor(H * 0.96)).findOnce()) {
             resetPinkFalseGuard();
             return { ok: true, kind: "FUDAI", hint: null };
         }
@@ -5429,8 +5474,8 @@ function verifyBlockingPopupModal(pb) {
 
 function popupBlockingQuick(checkCup) {
     try {
-        if (textContains("一键发表评论").findOne(25)) return true;
-        if (textContains("我知道了").boundsInside(0, Math.floor(H * 0.20), W, Math.floor(H * 0.86)).findOne(25)) return true;
+        if (textContains("一键发表评论").boundsInside(0, Math.floor(H * 0.72), W, H).findOnce()) return true;
+        if (textContains("我知道了").boundsInside(0, Math.floor(H * 0.20), W, Math.floor(H * 0.86)).findOnce()) return true;
     } catch (e) { }
     if (checkCup) {
         let pb = findPinkButton();
@@ -5523,13 +5568,11 @@ function travelToFast(targetName, ti, hi) {
         for (let i = 0; i < burst; i++) {
             waitIfPaused();
             swipeOne(d);
-            pauseSleep(random(400, 580));
+            pauseSleep(random(340, 460));
         }
         markNav();
         dropFrame();
 
-        // 【v34 提速】先跑零 OCR 节点检查 + 轻量读标题，确认已在正常直播间就直接衔接下一批，
-        //   省掉每站固定跑 56%H 全屏下播 OCR + 双路推荐流 OCR 导致的 8~11 秒中途停顿！
         if (isEndedPageFast()) {
             log("⚠ 快速转场落到下播页（目标「" + shortName(targetName) + "」）");
             escapeEndedPage(null, targetName);
@@ -5545,12 +5588,21 @@ function travelToFast(targetName, ti, hi) {
             escapeProductOverlay("快速转场后见商品浮层");
         }
 
-        // 落地校验：首等 420ms 后最多读 3 次标题（节点命中零 OCR）
+        // 【手机20:9 提速】260ms 起轮询标题，1 格滑空立刻补偿滑一次
         let name = "";
         for (let k = 0; k < 3; k++) {
-            pauseSleep(k === 0 ? 420 : 380);
+            pauseSleep(k === 0 ? 260 : 220);
+            dropTitleCache();
             name = readTitle();
-            if (name) break;
+            if (name && (!beforeName || !sameShop(name, beforeName))) break;
+        }
+        if (burst === 1 && name && beforeName && sameShop(name, beforeName)) {
+            swipeOnePct(d, Math.min(SWIPE_PCT_MAX, swipePctCfg() + 3), null, -0.05);
+            markNav();
+            dropFrame();
+            pauseSleep(420);
+            dropTitleCache();
+            name = readTitle() || name;
         }
         if (!name || (beforeName && sameShop(name, beforeName))) {
             if (isEndedPage(true)) {
@@ -5783,22 +5835,18 @@ function waitBagInRoom(room, maxWaitMs) {
     let waitMs;
     // 【v7】默认等袋 12 → 16 秒：实测滑进新房间后福袋要 12~15 秒才渲染出来，
     // 旧值 12 秒正好卡在边缘，经常「袋子刚出现，脚本已经判成没袋走人」。
-    let enterSec = parseInt(storage.get("enterWaitSec", 16), 10) || 16;
+    let enterSec = parseInt(storage.get("enterWaitSec", 15), 10) || 15;
     if (room.bagState === "SEEN" && room.endAt > now) waitMs = 3500;
     else if (room.bagState === "NONE" && room.noneUntil > now) waitMs = 3500;
-    // 【v23】时间异常的房：只扫 3.5 秒确认一下就走，别在它身上等满 16 秒
     else if (now < (room.timeBugUntil || 0)) waitMs = 3500;
     else waitMs = enterSec * 1000;
-    // 【v30】只有弹窗读到过开奖时间（endAtSrc === "popup"）且距结束>30秒才叫「已知袋」
     let knownBag = (room.endAtSrc === "popup") && room.endAt > now + 30000;
     if (knownBag) {
-        waitMs = Math.min(waitMs, cfgNum("knownBagWaitMs", 4000, 2000, 10000));
+        waitMs = Math.min(waitMs, cfgNum("knownBagWaitMs", 3600, 2000, 10000));
     }
-    // 【必须】刚换房（滑动/从列表进房/按名字导航）的 16 秒里，直播间画面还在重渲染，
-    // 福袋最快也要 12 秒才出来。这时绝不能拿「已看过 3.5 秒」的捷径敷衍，否则必然误判成没袋。
-    // 【v21】已知袋的房不受这条约束（见上）：那不是「找袋」，是「守袋」。
+    let floorMs = Math.max(10000, enterSec * 1000);
     let sinceNav = now - lastNavAt;
-    if (lastNavAt > 0 && sinceNav < 16000 && !knownBag) waitMs = Math.max(waitMs, 16000 - sinceNav);
+    if (lastNavAt > 0 && sinceNav < floorMs && !knownBag) waitMs = Math.max(waitMs, floorMs - sinceNav);
     // 【v7】专门来「登记时间」的房：给足 18 秒。旧版只等 12 秒，读不到就回原房，
     // 45~90 秒后又来 —— 这就是「2 号 ↔ 3 号房无限来回」的直接原因。
     if (room.visitPurpose === "timegap") {
@@ -5825,16 +5873,15 @@ function waitBagInRoom(room, maxWaitMs) {
         waitIfPaused();
         if (manualPending()) return null;
         monthPayGuard(1500);
-        // 【v41】零 OCR 每 2 秒检查无障碍标题：一旦发现人手动切去别房，立刻脱身不再傻等 15 秒
-        if (Date.now() - titleChk >= 2000) {
+        if (Date.now() - titleChk >= 2500) {
             titleChk = Date.now();
-            let nt = readTitleNodeOnly();
+            let nt = readTitleNodeOnly(true);
             if (nt && !sameShop(nt, room.name) && !feedUiNodeFast().hit) {
                 log("👤 [" + shortName(room.name) + "] 等袋期间检测到手动滑到「" + shortName(nt) + "」→ 提前切往新房");
                 return null;
             }
         }
-        if (Date.now() - endChk >= 4000) {
+        if (Date.now() - endChk >= 4500) {
             endChk = Date.now();
             if (isEndedPageFast()) {
                 let nmE = readEndedName();
@@ -5850,31 +5897,24 @@ function waitBagInRoom(room, maxWaitMs) {
                 if (ckE) { markRoomClosed(room, ckE); return null; }
             }
         }
-        // 【v29 提速】若像素探测命中 ic，直接传给 findFudai(..., ic) 复用，不再二次扫描像素！
         scanCnt++;
         let b = null;
-        if (scanCnt % 4 === 1) {
+        if (scanCnt === 1 || scanCnt % 8 === 1) {
             b = findFudai(false, 0);
         } else {
             let ic = findBagIcon(0);
             if (ic) b = findFudai(false, 0, ic);
         }
         if (b) {
-            // 【v29 提速】二次复核优先用像素图标+只读小窗 tag（~250ms），不重复跑 5 轮全带 OCR
-            pauseSleep(220);
+            pauseSleep(160);
             dropFrame();
-            let ic2 = findBagIcon(0);
             let b2 = null;
-            if (ic2) {
-                let sameSpot = Math.abs(ic2.x - b.x) < W * 0.04 && Math.abs(ic2.y - b.y) < H * 0.04;
-                if (sameSpot) {
-                    b2 = {
-                        x: ic2.x, y: ic2.y, remainSec: 0, tag: b.tag,
-                        state: "", src: b.src, iconRatio: ic2.iconRatio, org: ic2.org || 0
-                    };
-                } else {
-                    b2 = findFudai(false, 0, ic2);
-                }
+            let rpFast = refineBagPoint(b, true);
+            if (rpFast) {
+                b2 = {
+                    x: rpFast.x, y: rpFast.y, remainSec: 0, tag: b.tag,
+                    state: "", src: b.src, iconRatio: rpFast.ratio, org: rpFast.org || 0, score: rpFast.score
+                };
             } else if (pinkNear(b.x, b.y)) {
                 b2 = b;
             } else {
@@ -5887,8 +5927,8 @@ function waitBagInRoom(room, maxWaitMs) {
             }
             return b2;
         }
-        if (isLoadingScreen()) { pauseSleepManual(700); continue; }
-        pauseSleepManual(260);
+        if (isLoadingScreen()) { pauseSleepManual(600); continue; }
+        pauseSleepManual(220);
     }
     // 【v9】等满一整个窗口都没袋，很可能主播已经下播了。
     //   实现在 confirmRoomClosed 里：读得到店名就立刻返回（正常房间只花一次 readTitle），
@@ -6092,22 +6132,24 @@ function couponCloseCandidates() {
     // 这一带是「深色圆盘 + 白 X」，四周本来就被弹窗压暗，纯像素找圆盘不可靠，
     // 所以只保留「OCR 锚点 + 实测固定坐标 + 每次点击回读验证」这三重保险。
     try {
-        let items = ocrRegion(0, Math.floor(H * 0.62), W, Math.floor(H * 0.30), 1.0);
+        let items = ocrRegion(0, Math.floor(H * 0.55), W, Math.floor(H * 0.32), 1.0);
         for (let i = 0; i < items.length; i++) {
             let t = items[i].text || "";
             if (t.indexOf("领取并使用") !== -1 || t.indexOf("立即使用") !== -1 ||
                 t.indexOf("去使用") !== -1 || t.indexOf("开心收下") !== -1) {
+                let dyOff = (items[i].y > H * 0.70) ? 0.055 : 0.135;
                 out.push({
                     x: items[i].x,
-                    y: Math.min(Math.floor(H * 0.925), items[i].y + Math.floor(H * 0.050))
+                    y: Math.min(Math.floor(H * 0.880), items[i].y + Math.floor(H * dyOff))
                 });
                 break;
             }
         }
     } catch (e) { }
-    out.push({ x: Math.floor(W * 0.500), y: Math.floor(H * 0.840) });
-    out.push({ x: Math.floor(W * 0.500), y: Math.floor(H * 0.819) });
-    out.push({ x: Math.floor(W * 0.480), y: Math.floor(H * 0.850) });
+    // 【手机20:9 实测开奖/券弹窗白X在 (0.50W, 0.725H)】
+    out.push({ x: Math.floor(W * 0.500), y: Math.floor(H * 0.725) });
+    out.push({ x: Math.floor(W * 0.500), y: Math.floor(H * 0.742) });
+    out.push({ x: Math.floor(W * 0.480), y: Math.floor(H * 0.715) });
     out.push({ x: Math.floor(W * 0.520), y: Math.floor(H * 0.835) });
     return out;
 }
@@ -6116,14 +6158,10 @@ function couponCloseCandidates() {
 // loose=true 时把“券/红包类结果弹窗”也算进来（只有确实知道刚弹了券才这么用）
 function popupStillOpen(loose) {
     try {
-        if (textContains("一键发表评论").boundsInside(0, Math.floor(H * 0.4), W, H).findOne(30)) return true;
-        if (textContains("我知道了").boundsInside(0, Math.floor(H * 0.2), W, Math.floor(H * 0.86)).findOne(30)) return true;
-        if (textContains("任务已完成").boundsInside(0, Math.floor(H * 0.40), W, Math.floor(H * 0.96)).findOne(22)) return true;
-        if (textContains("请勿离开直播间").boundsInside(0, Math.floor(H * 0.30), W, Math.floor(H * 0.96)).findOne(22)) return true;
-        if (textContains("超级福袋").boundsInside(0, Math.floor(H * 0.30), W, Math.floor(H * 0.96)).findOne(22)) return true;
-        if (textContains("开奖结束").boundsInside(0, Math.floor(H * 0.30), W, Math.floor(H * 0.96)).findOne(22)) return true;
-        if (textContains("本场已结束").boundsInside(0, Math.floor(H * 0.30), W, Math.floor(H * 0.96)).findOne(22)) return true;
+        if (textMatches(/^[\s\S]*(?:一键发表评论|我知道了|任务已完成|请勿离开直播间|超级福袋|开奖结束|本场已结束)[\s\S]*$/)
+            .boundsInside(0, Math.floor(H * 0.20), W, H).findOnce()) return true;
     } catch (e) { }
+    if (!loose && hasLiveInputQuick() && !findJoinButtonByBand()) return false;
     let items = ocrRegion(0, Math.floor(H * C.popupTop), W, Math.floor(H * C.popupH), 1.0);
     let full = "";
     for (let i = 0; i < items.length; i++) full += items[i].text + " ";
@@ -6209,7 +6247,7 @@ function liveRoomUiHit() {
         }
         if (sawShop && sawCs) sawBuy = true;
         // 顶部能读到明确的店名且底部不是商品详情/购物车栏，也放行，防弹幕挡字误按 back
-        if (!sawBuy && !feedUiHit(false) && !isLiveList() && readTitle()) {
+        if (!sawBuy && !_inTitleCheck && !feedUiHit(false) && !isLiveList() && readTitle()) {
             lastLiveUiHitAt = Date.now();
             return true;
         }
@@ -6219,17 +6257,14 @@ function liveRoomUiHit() {
 
 // 【v34】零 OCR 无障碍节点推荐/关注流快判（供 travelToFast 与 feedUiHit 共用）
 function feedUiNodeFast() {
+    if (hasLiveInputQuick()) return { hit: false, why: "", top: "" };
     let hit = false, why = "", top = "";
     try {
-        let rwKws = ["点赞", "评论", "收藏", "分享"];
-        let rhNode = 0;
         let rx1 = Math.floor(W * 0.78), ry1 = Math.floor(H * 0.36), ry2 = Math.floor(H * 0.89);
-        for (let k = 0; k < rwKws.length; k++) {
-            if (descContains(rwKws[k]).boundsInside(rx1, ry1, W, ry2).findOnce()) rhNode++;
-        }
-        if (rhNode >= 2) {
+        let rNodes = descMatches(/^[\s\S]*(?:点赞|评论|收藏|分享)[\s\S]*$/).boundsInside(rx1, ry1, W, ry2).find();
+        if (rNodes && rNodes.length >= 2) {
             hit = true;
-            why = "右侧互动节点×" + rhNode;
+            why = "右侧互动节点×" + rNodes.length;
         }
     } catch (e) { }
     let tabs = ["推荐", "关注", "朋友", "商城", "同城", "精选", "团购", "直播"];
@@ -6766,7 +6801,7 @@ function closePopupSmart(aggressive, loose) {
             if (!popupStillOpen(loose)) return true;
             if (dismissCommentActionMenuIfOpen()) return true;
             let p = cs[i];
-            if (p.y < H * 0.790 || p.y > H * 0.925) continue;
+            if (p.y < H * 0.680 || p.y > H * 0.880) continue;
             if (p.x > W * 0.660) continue;
             safeClick(Math.floor(p.x), Math.floor(p.y), 5, true);
             pauseSleep(520);
@@ -6810,30 +6845,38 @@ function findPinkButton() {
     let f = getFrame(250);
     if (!f) return null;
     let xs = [0.30, 0.38, 0.46, 0.54, 0.62, 0.70];
-    let y1 = Math.floor(H * 0.540), y2 = Math.floor(H * 0.770);
+    let y1 = Math.floor(H * 0.520), y2 = Math.floor(H * 0.705);
     let step = Math.max(4, Math.floor(H * 0.006));
-    let bestCnt = 0, topY = -1, botY = -1, bestY = -1;
+    let bands = [];
+    let cur = null;
     for (let y = y1; y <= y2; y += step) {
         let cnt = 0;
         for (let i = 0; i < xs.length; i++) {
             let c = 0;
             try { c = f.pixel(Math.floor(W * xs[i]), y); } catch (e) { continue; }
             let r = colors.red(c), g = colors.green(c), b = colors.blue(c);
-            // 【v36】图1/图2开奖弹窗杯身左半边偏紫粉(b>r)、右半边偏珊瑚粉(r>=b)，两色均命中，防只采一半导致漏检等满 15 秒
             let isPink = (r > 175 && g < 170 && b > 95 && b < 240 && r >= b);
             let isLavPink = (r > 165 && g < 185 && b > 140 && b > r && (b - g) >= 35);
             if (isPink || isLavPink) cnt++;
         }
         if (cnt >= 4) {
-            if (topY < 0) topY = y;
-            botY = y;
-            if (cnt > bestCnt) { bestCnt = cnt; bestY = y; }
+            if (!cur || (y - cur.bot) > step * 2.5) {
+                cur = { top: y, bot: y, rows: 1, bestCnt: cnt, bestY: y };
+                bands.push(cur);
+            } else {
+                cur.bot = y; cur.rows++;
+                if (cnt >= cur.bestCnt) { cur.bestCnt = cnt; cur.bestY = y; }
+            }
         }
     }
-    if (bestY < 0) return null;
-    let cy = bestY;
-    if (botY > topY && (botY - topY) < H * 0.13) cy = Math.floor((topY + botY) / 2);
-    return { x: Math.floor(W * 0.5), y: cy, cnt: bestCnt, top: topY, bot: botY };
+    if (!bands.length) return null;
+    bands.sort(function (a, b) {
+        if (b.rows !== a.rows) return b.rows - a.rows;
+        return b.bot - a.bot;
+    });
+    let b0 = bands[0];
+    let cy = (b0.bot > b0.top && (b0.bot - b0.top) < H * 0.14) ? Math.floor((b0.top + b0.bot) / 2) : b0.bestY;
+    return { x: Math.floor(W * 0.5), y: cy, cnt: b0.bestCnt, top: b0.top, bot: b0.bot };
 }
 
 /**
@@ -6854,6 +6897,7 @@ function findPinkButton() {
 function fastTap(x, y) {
     let tx = Math.max(8, Math.min(W - 8, Math.floor(x) + random(-3, 3)));
     let ty = Math.max(8, Math.min(H - 8, Math.floor(y) + random(-3, 3)));
+    dropTitleCache();
     try { press(tx, ty, random(38, 62)); } catch (e) { }
     dropFrame();       // 这一帧已经过期，下次判据必须重新截
     sleep(110);        // 只给 UI 响应时间，不等淡出动画
@@ -6889,14 +6933,10 @@ function findKnowNode() {
  */
 function hasResidualPopupQuick() {
     try {
-        if (textContains("一键发表评论").findOne(22)) return true;
-        if (textContains("我知道了").boundsInside(0, Math.floor(H * 0.20), W, Math.floor(H * 0.86)).findOne(22)) return true;
-        if (textContains("任务已完成").boundsInside(0, Math.floor(H * 0.40), W, Math.floor(H * 0.96)).findOne(22)) return true;
-        if (textContains("请勿离开直播间").boundsInside(0, Math.floor(H * 0.30), W, Math.floor(H * 0.96)).findOne(22)) return true;
-        if (textContains("超级福袋").boundsInside(0, Math.floor(H * 0.30), W, Math.floor(H * 0.96)).findOne(22)) return true;
-        if (textContains("开奖结束").boundsInside(0, Math.floor(H * 0.30), W, Math.floor(H * 0.96)).findOne(22)) return true;
-        if (textContains("本场已结束").boundsInside(0, Math.floor(H * 0.30), W, Math.floor(H * 0.96)).findOne(22)) return true;
+        if (textMatches(/^[\s\S]*(?:一键发表评论|我知道了|任务已完成|请勿离开直播间|超级福袋|开奖结束|本场已结束)[\s\S]*$/)
+            .boundsInside(0, Math.floor(H * 0.20), W, H).findOnce()) return true;
     } catch (e) { }
+    if (hasLiveInputQuick() && !findJoinButtonByBand()) return false;
     let pb = findPinkButton();
     if (pb) {
         try {
@@ -6964,7 +7004,7 @@ function closeResultFast(hint) {
         let isOcrTextAnchor = !!(hint.btnText && String(hint.btnText).length > 0);
         let offsAnchor = (isCouponAction && hint.btnY > H * 0.68)
             ? [0.055, 0.068, 0.042]
-            : (isOcrTextAnchor ? [0.191, 0.178, 0.205, 0.164] : [0.160, 0.146, 0.174, 0.192]);
+            : (isOcrTextAnchor ? [0.140, 0.124, 0.156, 0.108] : [0.095, 0.112, 0.080, 0.130]);
         anchorEntries.push({
             y: Math.floor(hint.btnY),
             x: hint.btnX > 0 ? Math.floor(hint.btnX) : Math.floor(W * 0.5),
@@ -6972,19 +7012,20 @@ function closeResultFast(hint) {
         });
     }
     if (pb && (!anchorEntries.length || Math.abs(anchorEntries[0].y - pb.y) > H * 0.012)) {
+        // 【手机20:9 实测图】开奖/券弹窗白 X 中心稳在 (0.50W, 0.725H)，粉杯中心 ~0.63H
         if (!hint || !hint.btnText) {
-            anchorEntries.push({ y: Math.floor(H * 0.840), x: Math.floor(W * 0.500), offs: [0, 0.016, -0.018, -0.030] });
+            anchorEntries.push({ y: Math.floor(H * 0.725), x: Math.floor(W * 0.500), offs: [0, 0.016, -0.015, 0.032] });
         }
         anchorEntries.push({
             y: pb.y,
             x: Math.floor(W * 0.5),
-            offs: [0.155, 0.135, 0.175, 0.190]
+            offs: [0.095, 0.112, 0.080, 0.130]
         });
     }
     if (hint && hint.btnText) {
-        anchorEntries.push({ y: Math.floor(H * 0.840), x: Math.floor(W * 0.500), offs: [0, 0.016, -0.018, -0.030] });
+        anchorEntries.push({ y: Math.floor(H * 0.725), x: Math.floor(W * 0.500), offs: [0, 0.016, -0.015, 0.032] });
     } else if (!pb) {
-        anchorEntries.push({ y: Math.floor(H * 0.840), x: Math.floor(W * 0.500), offs: [0, 0.016, -0.018, -0.030] });
+        anchorEntries.push({ y: Math.floor(H * 0.725), x: Math.floor(W * 0.500), offs: [0, 0.016, -0.015, 0.032] });
     }
 
     for (let a = 0; a < anchorEntries.length; a++) {
@@ -6993,7 +7034,7 @@ function closeResultFast(hint) {
             if (Date.now() - t0 > budget) return false;
             if (dismissCommentActionMenuIfOpen()) return false;
             let y = Math.floor(ent.y + H * ent.offs[i]);
-            if (y > H * 0.955 || y < H * 0.750) continue;
+            if (y > H * 0.900 || y < H * 0.675) continue;
             let x = (a === 0 && i === 0) ? ent.x : Math.floor(W * 0.5);
             fastTap(x, y);
             sleep(110);
@@ -7467,11 +7508,11 @@ let ENDED_SUB_KWS = ["人看过", "看过", "看看店铺", "进入店铺", "进
  * 一次要 0.5 秒，只能在退出时用一次。
  */
 function pageLooksEndedFast() {
-    if (hasLiveInputQuick() || readTitleNodeOnly()) return "";
+    if (hasLiveInputQuick() || readTitleNodeOnly(true)) return "";
     try {
-        for (let i = 0; i < ENDED_KWS.length; i++) {
-            if (textContains(ENDED_KWS[i]).findOne(25)) return ENDED_KWS[i];
-        }
+        let reEnd = /^[\s\S]*(?:直播已结束|本场直播已结束|本场已结束|直播结束|主播已离开|主播已下播|直播已关闭|房间已关闭|直播间已关闭|直播已下线|主播暂时离开)[\s\S]*$/;
+        let m = textMatches(reEnd).findOnce();
+        if (m) return String(m.text() || "直播已结束").slice(0, 10);
     } catch (e) { }
     return "";
 }
@@ -7573,22 +7614,13 @@ function markRoomClosed(room, why, keepSlot) {
  *   正常路径一次都不调用。
  */
 function isEndedPageFast() {
-    if (hasLiveInputQuick() || readTitleNodeOnly()) return false;
-    let kw = false;
+    if (hasLiveInputQuick() || readTitleNodeOnly(true)) return false;
     try {
-        for (let i = 0; i < ENDED_KWS.length; i++) {
-            if (textContains(ENDED_KWS[i]).findOnce()) { kw = true; break; }
-        }
-    } catch (e) { }
-    if (!kw) return false;
-    // 顶部左上角店名区明确标着「正在直播」且不是下播标题时才排除，不再被推荐卡「正在直播」反否
-    try {
+        let reEnd = /^[\s\S]*(?:直播已结束|本场直播已结束|本场已结束|直播结束|主播已离开|主播已下播|直播已关闭|房间已关闭|直播间已关闭|直播已下线|主播暂时离开)[\s\S]*$/;
+        if (!textMatches(reEnd).findOnce()) return false;
         if (textContains("正在直播").boundsInside(0, 0, Math.floor(W * 0.65), Math.floor(H * 0.11)).findOnce()) return false;
-    } catch (e) { }
-    try {
-        for (let j = 0; j < ENDED_SUB_KWS.length; j++) {
-            if (textContains(ENDED_SUB_KWS[j]).findOne(18)) return true;
-        }
+        let reSub = /^[\s\S]*(?:人看过|看过|看看店铺|进入店铺|进店|更多商品|换个|直播推荐|为你推荐|更多直播|热门直播|点击重播|查看回放|预约下一场|关注主播)[\s\S]*$/;
+        if (textMatches(reSub).findOnce()) return true;
     } catch (e) { }
     return false;
 }
@@ -10062,7 +10094,7 @@ function mainLoop() {
     }
 
     let t0 = readTitle();
-    if (t0 && (feedUiHit(false) || isProfilePage(false) || isFollowListPage(false) || isLiveList())) {
+    if (t0 && !hasLiveInputQuick() && (feedUiHit(false) || isProfilePage(false) || isFollowListPage(false) || isLiveList())) {
         t0 = "";
     }
     if (t0) {
@@ -11104,7 +11136,7 @@ function saveUIConfigs() {
     storage.put("patrolMaxN", Math.max(1, Math.min(TARGET_MAX_LIMIT, parseInt(ui.patrolMaxN.text(), 10) || 2)));
     storage.put("targetRoomsText", String(ui.targetRoomsText.text() || "").trim());
     // 进房等福袋：滑进新房间后画面要重渲染，实测 12~15 秒才出袋，所以下限 14、默认 16
-    storage.put("enterWaitSec", Math.max(14, Math.min(30, parseInt(ui.enterWaitSec.text(), 10) || 16)));
+    storage.put("enterWaitSec", Math.max(10, Math.min(30, parseInt(ui.enterWaitSec.text(), 10) || 15)));
     storage.put("enterSettleMs", Math.max(0, Math.min(3000, parseInt(ui.enterSettleMs.text(), 10) || 0)));
     storage.put("timeGapWaitSec", Math.max(12, Math.min(40, parseInt(ui.timeGapWaitSec.text(), 10) || 18)));
     storage.put("timeGapRetrySec", Math.max(20, Math.min(300, parseInt(ui.timeGapRetrySec.text(), 10) || 50)));
@@ -11142,8 +11174,8 @@ function saveUIConfigs() {
     storage.put("lostRecoverSec", Math.max(8, Math.min(60, parseInt(ui.lostRecoverSec.text(), 10) || 18)));
 
     // 设备适配
-    storage.put("swipePct", Math.max(8, Math.min(SWIPE_PCT_MAX, parseInt(ui.swipePct.text(), 10) || 18)));
-    storage.put("swipeMs", Math.max(60, Math.min(900, parseInt(ui.swipeMs.text(), 10) || 150)));
+    storage.put("swipePct", Math.max(8, Math.min(SWIPE_PCT_MAX, parseInt(ui.swipePct.text(), 10) || 22)));
+    storage.put("swipeMs", Math.max(60, Math.min(900, parseInt(ui.swipeMs.text(), 10) || 190)));
     // 【v9】只剩最后一间时冲出关注流用的距离（实测 18% 冲不动、30% 可以）
     storage.put("edgeSwipePct", Math.max(20, Math.min(45, parseInt(ui.edgeSwipePct.text(), 10) || 30)));
     storage.put("fastTravel", ui.fastTravelToggle.isChecked());
