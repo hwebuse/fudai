@@ -2,7 +2,7 @@
 
 /**
  * ============================================================================
- * 抖音福袋助手 · 全面屏手机版 Shouji v43-1.3（20:9校准 + 中券防误触 + 借鉴v1-c极速 + 修复hasUiCue作用域）
+ * 抖音福袋助手 · 全面屏手机版 Shouji v43-1.4（移植v1-c读房名/点福袋/读弹窗提速 + 仅信弹窗时间 + 中券防误触）
  * ============================================================================
  *
  * 基于 v43 全部实机视觉识别、雷电 1080x1920 防误触、弹窗读秒与下播脱困底座重构调度：
@@ -522,7 +522,7 @@ function initLogFile() {
     try {
         files.ensureDir("/sdcard/DeepSeekFudai/");
         logPath = "/sdcard/DeepSeekFudai/log_shouji_v43_" + todayStr() + ".log";
-        files.append(logPath, "\n===== " + new Date().toTimeString().slice(0, 8) + " 启动 Shouji-v43-1.3 =====\n");
+        files.append(logPath, "\n===== " + new Date().toTimeString().slice(0, 8) + " 启动 Shouji-v43-1.4 =====\n");
     } catch (e) {
         logPath = "";
     }
@@ -1444,43 +1444,6 @@ function pinkNear(x, y) {
     return d.ratio >= C.bagPinkMin && d.org <= d.ratio;
 }
 
-function _fillBagPillTime(icon) {
-    if (!icon || icon.x <= 0) return;
-    if (icon.remainSec > 0) return;
-    if (lastNavAt > 0 && Date.now() - lastNavAt < 420) return;
-    try {
-        let reP = /^[\s\S]*(\d{1,2})\s*[:：]\s*(\d{2})[\s\S]*$/;
-        let nx1 = Math.max(0, icon.x - Math.floor(W * 0.12));
-        let nx2 = Math.min(W, icon.x + Math.floor(W * 0.12));
-        let ny1 = Math.max(0, icon.y - Math.floor(H * 0.010));
-        let ny2 = Math.min(H, icon.y + Math.floor(H * 0.068));
-        let pn = descMatches(reP).boundsInside(nx1, ny1, nx2, ny2).findOnce() ||
-            textMatches(reP).boundsInside(nx1, ny1, nx2, ny2).findOnce();
-        if (pn) {
-            let pt = ((pn.desc() || "") + (pn.text() || "")).trim();
-            let ps = pt && !isCouponTag(pt) ? parseSec(pt) : 0;
-            if (ps >= 1 && ps <= 1800) {
-                icon.remainSec = ps;
-                icon.tag = pt.slice(0, 14);
-                icon.state = tagStateOf(pt);
-                icon.src = "node";
-                return;
-            }
-        }
-    } catch (e) { }
-    let tg = readTagNearIcon(icon);
-    if (tg) {
-        if (tg.remainSec > 0) {
-            icon.remainSec = tg.remainSec;
-            icon.src = "icon+pill";
-        } else if (icon.src !== "iconHigh") {
-            icon.src = "icon+tag";
-        }
-        if (tg.tag) icon.tag = tg.tag;
-        if (tg.state) icon.state = tg.state;
-    }
-}
-
 let lastBagNodeScanAt = 0;
 function findFudai(light, minX, preIcon) {
     let lo = minX || 0;
@@ -1509,8 +1472,7 @@ function findFudai(light, minX, preIcon) {
                 if (pinkNear(b.centerX(), cy)) {
                     return {
                         x: b.centerX(), y: cy,
-                        remainSec: (sec >= 1 && sec <= 1800) ? sec : 0,
-                        tag: String(txt).slice(0, 14) || "有袋(节点)", state: tagStateOf(txt), src: "node"
+                        remainSec: 0, tag: "有袋(节点)", state: "", src: "node"
                     };
                 }
             }
@@ -1530,15 +1492,14 @@ function findFudai(light, minX, preIcon) {
                 (icon.score || 0) >= 0.35 && (icon.iconRatio || 0) >= 0.165 && (icon.org || 0) <= 0.030);
             if (coreAccept || strongDualSlot) {
                 icon.src = icon.x > W * C.scanXCore ? "iconHigh" : "icon";
-                if (!light) _fillBagPillTime(icon);
                 return icon;
             }
             let tag = readTagNearIcon(icon);
             if (tag) {
-                icon.remainSec = tag.remainSec || 0;
-                icon.state = tag.state || "";
+                icon.remainSec = 0;
+                icon.state = "";
                 icon.tag = tag.tag || icon.tag;
-                icon.src = tag.remainSec > 0 ? "icon+pill" : "icon+tag";
+                icon.src = "icon+tag";
                 return icon;
             }
             if (Date.now() - lastPinkNoTextLogAt > 15000) {
@@ -1547,7 +1508,6 @@ function findFudai(light, minX, preIcon) {
                     "% 附近洋红偏弱(" + (icon.iconRatio || 0).toFixed(2) + ")且下方无字，先不当福袋");
             }
         } else {
-            if (!light) _fillBagPillTime(icon);
             return icon;
         }
     }
@@ -1581,8 +1541,7 @@ function findFudai(light, minX, preIcon) {
                 let cy = iconY(it.y);
                 let c = {
                     x: it.x, y: cy,
-                    remainSec: (sec >= 1 && sec <= 1800) ? sec : 0,
-                    tag: String(it.text || "").slice(0, 14) || "有袋(文字)", state: tagStateOf(it.text || ""), src: "pill"
+                    remainSec: 0, tag: "有袋(文字)", state: "", src: "pill"
                 };
                 if (hasPinkIcon(it.x, cy)) {
                     pinkCount.push(c);
@@ -2024,7 +1983,11 @@ function readPopupDetail(pillSec) {
     let joinedFlag = !hasTodo && (joinedStrong || joinedLoose);
     let joinedWeak = (!joinedStrong && !hasTodo && joinedLoose);
     let metaD = { anchorY: 0 };
-    let minSecD = pickPopupCountdown(items, pillSec || 0, metaD);
+    let minSecD = pickPopupCountdown(items, 0, metaD);
+    if (!(minSecD > 0)) {
+        let nodeSecD = readPopupCountdownNodeFast();
+        if (nodeSecD > 0) minSecD = nodeSecD;
+    }
     return {
         items: items,
         full: full,
@@ -2082,50 +2045,37 @@ function readPopupTimeRetry(room, bag, dPre) {
     let meta = { anchorY: (d._anchorY > 0) ? d._anchorY : 0 };
     if (!(meta.anchorY > 0) && d.items && d.items.length) pickPopupCountdown(d.items, 0, meta);
 
-    // ① 微距 OCR：若第 1 遍已定位 anchorY，仅扫右侧数字+后开奖窄带（1.8× 降耗时省 2/3）
+    // ① 微距 OCR：仅信弹窗「后开奖」行（借鉴 v1-c 仅用弹窗权威时间，不带入左上角胶囊时间）
     try {
-        let pillHint = (bag && bag.remainSec > 0) ? bag.remainSec : 0;
         let ay1 = meta.anchorY || 0;
         let rx1 = ay1 > 0 ? Math.floor(W * 0.45) : Math.floor(W * 0.36);
         let rw1 = ay1 > 0 ? Math.floor(W * 0.53) : Math.floor(W * 0.62);
         let ry1 = ay1 > 0 ? Math.max(Math.floor(H * 0.435), ay1 - Math.floor(H * 0.032)) : Math.floor(H * 0.490);
         let rh1 = ay1 > 0 ? Math.floor(H * 0.064) : Math.floor(H * 0.220);
         let itemsFast = ocrRegion(rx1, ry1, rw1, rh1, 1.8);
-        let secF = pickPopupCountdown(itemsFast, pillHint, meta);
+        let secF = pickPopupCountdown(itemsFast, 0, meta);
         if (secF > 0) return { sec: secF, d: d };
     } catch (e) { }
 
-    // ② 高对比反相二值化微距（2.2× 紧凑定位右侧 [12]:[00] 方框，去掉冗余二轮 155 门槛重扫）
+    // ② 高对比反相二值化微距（2.2× 紧凑定位右侧 [12]:[00] 方框）
     try {
-        let pillHint2 = (bag && bag.remainSec > 0) ? bag.remainSec : 0;
         let ay = meta.anchorY || 0;
         let stripT = ay > 0 ? Math.max(Math.floor(H * 0.435), ay - Math.floor(H * 0.032)) : Math.floor(H * 0.500);
         let stripH = ay > 0 ? Math.floor(H * 0.064) : Math.floor(H * 0.200);
         let stripL = ay > 0 ? Math.floor(W * 0.52) : Math.floor(W * 0.38);
         let stripW = ay > 0 ? Math.floor(W * 0.45) : Math.floor(W * 0.60);
         let itemsC1 = ocrRegionContrast(stripL, stripT, stripW, stripH, 2.2, 125);
-        let secC1 = pickPopupCountdown(itemsC1, pillHint2, ay > 0 ? { allowBarePair: true } : meta);
+        let secC1 = pickPopupCountdown(itemsC1, 0, ay > 0 ? { allowBarePair: true } : meta);
         if (secC1 > 0) return { sec: secC1, d: d };
     } catch (e) { }
 
-    // ③ 仅在还没找到 anchorY（动画未落稳）时等 200ms 窄带补扫一次，否则不再浪费大区域重读
-    if (!(meta.anchorY > 0)) {
-        try {
-            pauseSleep(200);
-            dropFrame();
-            d = readPopupDetail(bag ? bag.remainSec : 0);
-            if (d.minSec > 0) return { sec: d.minSec, d: d };
-            if (d._anchorY > 0) meta.anchorY = d._anchorY;
-        } catch (e) { }
-    }
-
-    // ④ 单次行兜底
+    // ③ 若弹窗文字仍未渲染稳，短补读一次极窄区（不重跑全屏 OCR）
     try {
         let ay4 = meta.anchorY || 0;
-        let top = ay4 > 0 ? Math.max(Math.floor(H * 0.435), ay4 - Math.floor(H * 0.038)) : Math.floor(H * 0.460);
-        let hh = ay4 > 0 ? Math.floor(H * 0.076) : Math.floor(H * 0.240);
+        let top = ay4 > 0 ? Math.max(Math.floor(H * 0.435), ay4 - Math.floor(H * 0.038)) : Math.floor(H * 0.480);
+        let hh = ay4 > 0 ? Math.floor(H * 0.076) : Math.floor(H * 0.220);
         let items = ocrRegion(0, top, W, hh, 1.8);
-        let sec = pickPopupCountdown(items, (bag && bag.remainSec > 0) ? bag.remainSec : 0, meta);
+        let sec = pickPopupCountdown(items, 0, meta);
         if (sec > 0) return { sec: sec, d: d };
     } catch (e) { }
     return { sec: 0, d: d };
@@ -2457,7 +2407,7 @@ function ensurePopupOpen(room, bag, opts) {
         if (fastBagPre) {
             if (monthPayNodeHit()) monthPayGuard(0);
             if (hasFudaiPopupNodeQuick()) {
-                let d0f = readPopupDetail(bag ? bag.remainSec : 0);
+                let d0f = readPopupDetail(0);
                 if (d0f.isFudai || d0f.looksFudai) {
                     _lastOpenedPopup = { roomKey: room ? room.key : "", at: Date.now(), detail: d0f };
                     return "OK";
@@ -2483,7 +2433,7 @@ function ensurePopupOpen(room, bag, opts) {
             preModalOk = !!(vmPre && vmPre.ok);
         }
         if (preModalOk) {
-            let d0 = readPopupDetail(bag ? bag.remainSec : 0);
+            let d0 = readPopupDetail(0);
             let st0 = trySettleResultOverlay(room, d0);
             if (st0 === "DRAW_SETTLED") return "DRAW_SETTLED";
             if (st0 === "CLEARED") {
@@ -2515,8 +2465,10 @@ function ensurePopupOpen(room, bag, opts) {
 
     // 【v19 戊】点前像素复核：把落点吸到洋红袋心上（券和袋并排时这一下是关键）。
     //   关掉开关 = 退回 v18 行为（只在排查时用）。
-    if (storage.get("strictClickGuard", true) && !(cand.verifiedAt && (Date.now() - cand.verifiedAt < 2500) && (cand.iconRatio || 0) >= C.bagPinkMin)) {
-        let rp = refineBagPoint(cand, cand.src === "icon" || cand.src === "iconHigh");
+    let isPixelVerifiedBag = !!(cand.src === "icon" || cand.src === "iconHigh" ||
+        (cand.verifiedAt && (Date.now() - cand.verifiedAt < 2500))) && (cand.iconRatio || 0) >= C.bagPinkMin;
+    if (storage.get("strictClickGuard", true) && !isPixelVerifiedBag) {
+        let rp = refineBagPoint(cand, false);
         if (!rp) {
             // 再给 250ms：可能正卡在渲染中间帧，重取一次
             pauseSleep(250);
@@ -2585,7 +2537,7 @@ function ensurePopupOpen(room, bag, opts) {
                 }
                 dropFrame();
             }
-            let d = readPopupDetail(bag ? bag.remainSec : 0);
+            let d = readPopupDetail(0);
             let modalCueRe = /(未中奖|好运在路上|等1人抽中|我知道了|领取并使用|开心收下|开心领取|填写地址)/;
             if ((d.isFudai || d.looksFudai) && !modalCueRe.test(d.full || "")) {
                 _lastOpenedPopup = { roomKey: room ? room.key : "", at: Date.now(), detail: d };
@@ -2597,9 +2549,9 @@ function ensurePopupOpen(room, bag, opts) {
             if (!d.isFudai && !d.looksFudai) {
                 hasUiCue = hasFudaiPopupNodeQuick() || !!findJoinButtonByBand() || !!findKnowNode() || monthPayNodeHit();
                 if (hasUiCue || !liveMarkers || isLoadingScreen()) {
-                    pauseSleepManual(240);
+                    pauseSleepManual(200);
                     dropFrame();
-                    d = readPopupDetail(bag ? bag.remainSec : 0);
+                    d = readPopupDetail(0);
                     liveMarkers = hasLiveRoomMarkersInText(d.full);
                     hasUiCue = hasFudaiPopupNodeQuick() || !!findJoinButtonByBand() || !!findKnowNode() || monthPayNodeHit();
                 }
@@ -3900,18 +3852,8 @@ function markNeedRevisit(room, why, coolMs) {
 
 /** 【v37】袋候选中是否带有节点/文字/福袋词硬证据（纯色块 icon/iconHigh 需开窗验真才允许写「有袋」） */
 function hasBagConfirmEvidence(bag) {
-    if (!bag) return false;
-    if (bag.remainSec && bag.remainSec > 0) return true;
-    if (!bag.src) return false;
+    if (!bag || !bag.src) return false;
     return bag.src !== "icon" && bag.src !== "iconHigh";
-}
-
-function hasUsableBagTime(room) {
-    let now = Date.now();
-    if (!room || !(room.endAt > now + 5000)) return false;
-    if (room.endAtSrc === "popup") return true;
-    // 【借鉴 v1-c】胶囊读到 >95 秒先直接信并排序切房，进 95 秒窗口或锁房前再开弹窗校准「后开奖」
-    return (room.endAtSrc === "pill" && (room.endAt - now) > 95000);
 }
 
 function snapshotBagState(room) {
@@ -3937,18 +3879,7 @@ function applyDetectedBagState(room, bag) {
     let wasSeen = room.hasBag && room.bagState === "SEEN";
     room.hasBag = true;
     room.bagSeenAt = now;
-    if (bag.remainSec > 0 && !keepPopupTime) {
-        let estEnd = now + bag.remainSec * 1000;
-        if (!room.endAt || room.endAt <= now + 5000 || Math.abs(estEnd - room.endAt) > 45000) {
-            syncBag(room, estEnd, "pill");
-        } else if (room.endAtSrc !== "popup") {
-            room.endAt = estEnd;
-            room.endAtSrc = "pill";
-        }
-        room.needTime = (estEnd <= now + 95000);
-    } else if (!keepPopupTime) {
-        room.needTime = true;
-    }
+    if (!keepPopupTime) room.needTime = true;
     if (room.bagState !== "SEEN") {
         room.bagState = "SEEN";
         room.lastSeenAt = now;
@@ -3970,7 +3901,8 @@ function restoreUnconfirmedBagState(room, snap) {
 }
 
 function judgeRoomPrize(room, bag, opts) {
-    let hasTime = room.forceVerify ? (room.endAt > Date.now() + 5000 && room.endAtSrc === "popup") : hasUsableBagTime(room);
+    // 仅认弹窗「后开奖」作为权威开奖时间
+    let hasTime = room.endAt > Date.now() + 5000 && room.endAtSrc === "popup";
 
     // 【v11】手动「验」用 forceVerify 跳过下面两道「不用再开窗」的短路：
     //   人点按钮就是要看弹窗里的权威时间，不能因为「已报名/已有时间」被省掉。
@@ -4733,13 +4665,9 @@ function _scoreTitleNodes(nodes, looseMode) {
 function readTitleNodeOnly(fastOnly) {
     let bx = Math.floor(W * 0.72), by1 = Math.floor(H * 0.015), by2 = Math.floor(H * 0.115);
     try {
+        // 【移植 v1-c 读房名】仅查 1 次 TextView，绝不额外跑 descMatches/textMatches 全树扫描
         let res = _scoreTitleNodes(className("android.widget.TextView").boundsInside(0, by1, bx, by2).find(), false);
         if (res) return res;
-        // 仅当顶栏存在带描述的潜在标题节点时才遍历，避免每间直播间空跑两趟全无障碍树 .find()
-        if (!fastOnly && descMatches(/^.{2,22}$/).boundsInside(0, by1, bx, by2).findOnce()) {
-            let resD = _scoreTitleNodes(descMatches(/^.{2,22}$/).boundsInside(0, by1, bx, by2).find(), false);
-            if (resD) return resD;
-        }
     } catch (e) { }
     return "";
 }
@@ -4754,7 +4682,7 @@ function readTitle() {
     }
     let L = Math.floor(W * C.titleL), T = Math.floor(H * C.titleT);
     let Wd = Math.floor(W * C.titleW), Hd = Math.floor(H * C.titleH);
-    let items = ocrRegion(L, T, Wd, Hd, W >= 900 ? 1.0 : 1.35);
+    let items = ocrRegion(L, T, Wd, Hd, 1.35);
     let s = "";
     for (let i = 0; i < items.length; i++) {
         if (isNoiseTitle(items[i].text)) continue;
@@ -5272,15 +5200,12 @@ function readTitleLoose() {
     let bx = Math.floor(W * 0.72), by1 = Math.floor(H * 0.015), by2 = Math.floor(H * 0.115);
     try {
         let res = _scoreTitleNodes(className("android.widget.TextView").boundsInside(0, by1, bx, by2).find(), true);
-        if (!res && descMatches(/^.{2,22}$/).boundsInside(0, by1, bx, by2).findOnce()) {
-            res = _scoreTitleNodes(descMatches(/^.{2,22}$/).boundsInside(0, by1, bx, by2).find(), true);
-        }
         if (res) { _titleCache.at = Date.now(); _titleCache.loose = res; return res; }
     } catch (e) { }
     try {
         let L = Math.floor(W * C.titleL), T = Math.floor(H * C.titleT);
         let Wd = Math.floor(W * C.titleW), Hd = Math.floor(H * C.titleH);
-        let items = ocrRegion(L, T, Wd, Hd, W >= 900 ? 1.0 : 1.35);
+        let items = ocrRegion(L, T, Wd, Hd, 1.35);
         let acc = "";
         for (let i = 0; i < items.length; i++) {
             if (isNoiseTitle(items[i].text)) continue;
@@ -5951,7 +5876,7 @@ function waitBagInRoom(room, maxWaitMs) {
     else if (room.bagState === "NONE" && room.noneUntil > now) waitMs = 3500;
     else if (now < (room.timeBugUntil || 0)) waitMs = 3500;
     else waitMs = enterSec * 1000;
-    let knownBag = hasUsableBagTime(room) || ((room.endAtSrc === "popup") && room.endAt > now + 30000);
+    let knownBag = (room.endAtSrc === "popup") && room.endAt > now + 30000;
     if (knownBag) {
         waitMs = Math.min(waitMs, cfgNum("knownBagWaitMs", 3600, 2000, 10000));
     }
@@ -6010,21 +5935,34 @@ function waitBagInRoom(room, maxWaitMs) {
         }
         scanCnt++;
         let b = null;
-        if (scanCnt === 1 || scanCnt % 8 === 1) {
-            b = findFudai(false, 0);
+        // 【移植 v1-c 找袋极速】首帧直奔 20ms 纯像素 findBagIcon，每 5 轮才补扫节点/文字兜底，不拖慢首扫！
+        if (scanCnt === 1 || scanCnt % 5 !== 0) {
+            b = findBagIcon(0);
+            if (b && (b.x > W * C.scanXCore || b.y > H * C.iconYDeep)) {
+                b = findFudai(false, 0, b);
+            }
         } else {
-            let ic = findBagIcon(0);
-            if (ic) b = findFudai(false, 0, ic);
+            b = findFudai(false, 0);
         }
         if (b) {
-            pauseSleep(140);
+            let navSettled = (lastNavAt === 0 || (Date.now() - lastNavAt) >= 280);
+            let fastCoreOk = (navSettled && b.src === "icon" && (b.iconRatio || 0) >= C.bagPinkMin);
+            if (fastCoreOk) {
+                b.verifiedAt = Date.now();
+                if (!stillInRoom(room, "进房等袋")) {
+                    markNeedRevisit(room, "等袋时位置被挪走");
+                    return null;
+                }
+                return b;
+            }
+            pauseSleep(110);
             dropFrame();
             let b2 = null;
             let rpFast = refineBagPoint(b, true);
             if (rpFast) {
                 b2 = {
-                    x: rpFast.x, y: rpFast.y, remainSec: b.remainSec || 0, tag: b.tag,
-                    state: b.state || "", src: b.src, iconRatio: rpFast.ratio, org: rpFast.org || 0, score: rpFast.score,
+                    x: rpFast.x, y: rpFast.y, remainSec: 0, tag: b.tag,
+                    state: "", src: b.src, iconRatio: rpFast.ratio, org: rpFast.org || 0, score: rpFast.score,
                     verifiedAt: Date.now()
                 };
             } else if (pinkNear(b.x, b.y)) {
@@ -6034,38 +5972,14 @@ function waitBagInRoom(room, maxWaitMs) {
                 b2 = findFudai(false, 0);
             }
             if (!b2) continue;
-            if (!(b2.remainSec > 0) && (lastNavAt === 0 || Date.now() - lastNavAt >= 420)) {
-                try {
-                    let rePill = /^[\s\S]*(\d{1,2})\s*[:：]\s*(\d{2})[\s\S]*$/;
-                    let nx1 = Math.max(0, b2.x - Math.floor(W * 0.12));
-                    let nx2 = Math.min(W, b2.x + Math.floor(W * 0.12));
-                    let ny1 = Math.max(0, b2.y - Math.floor(H * 0.010));
-                    let ny2 = Math.min(H, b2.y + Math.floor(H * 0.068));
-                    let pn = descMatches(rePill).boundsInside(nx1, ny1, nx2, ny2).findOnce() ||
-                        textMatches(rePill).boundsInside(nx1, ny1, nx2, ny2).findOnce();
-                    if (pn) {
-                        let pt = ((pn.desc() || "") + (pn.text() || "")).trim();
-                        let ps = pt && !isCouponTag(pt) ? parseSec(pt) : 0;
-                        if (ps >= 1 && ps <= 1800) { b2.remainSec = ps; b2.tag = pt.slice(0, 14); b2.state = tagStateOf(pt); b2.src = "node"; }
-                    }
-                } catch (e) { }
-                if (!(b2.remainSec > 0)) {
-                    let tgPill = readTagNearIcon(b2);
-                    if (tgPill) {
-                        if (tgPill.remainSec > 0) { b2.remainSec = tgPill.remainSec; b2.src = "icon+pill"; }
-                        if (tgPill.tag) b2.tag = tgPill.tag;
-                        if (tgPill.state) b2.state = tgPill.state;
-                    }
-                }
-            }
             if (!stillInRoom(room, "进房等袋")) {
                 markNeedRevisit(room, "等袋时位置被挪走");
                 return null;
             }
             return b2;
         }
-        if (isLoadingScreen()) { pauseSleepManual(550); continue; }
-        pauseSleepManual(200);
+        if (isLoadingScreen()) { pauseSleepManual(500); continue; }
+        pauseSleepManual(180);
     }
     // 【v9】等满一整个窗口都没袋，很可能主播已经下播了。
     //   实现在 confirmRoomClosed 里：读得到店名就立刻返回（正常房间只花一次 readTitle），
@@ -8932,9 +8846,9 @@ function doManualAuto() {
             Math.round((manualHoldUntil - Date.now()) / 1000) + " 秒内不主动离开）");
         updateFloaty("已到最早:" + shortName(best.name) + " " + fmtSec(left2));
 
-        // 时间是胶囊粗估且即将进 1 分钟窗口（60~95 秒）→ 顺手校一次；更远的直接信胶囊排序，省得白开窗
-        if (left2 > 60 && left2 <= 95 && best.endAtSrc !== "popup") {
-            log("[手动] 自动选房：这间即将进窗（" + left2 + "秒）且为胶囊粗估，顺手校一次");
+        // 时间是胶囊粗估 → 顺手校一次（剩余太短就不校，别为读时间错过开奖）
+        if (left2 > 60 && best.endAtSrc !== "popup") {
+            log("[手动] 自动选房：这间的时间是胶囊粗估，顺手校一次");
             doManualVerify(best, { fromUser: false });
             manualHoldUntil = Math.max(manualHoldUntil, Date.now() + cfgNum("verifyHoldSec", 0, 0, 30) * 1000);
         }
@@ -9586,14 +9500,14 @@ function scanRoomOnce(room, tag) {
     lastFoundBagGlobalAt = Date.now();
     let bagSnapS = snapshotBagState(room);
     applyDetectedBagState(room, bag);
-    if (!hasUsableBagTime(room) && !(bag.remainSec > 0 && room.endAt > Date.now() + 95000)) room.needTime = true;
+    if (!(room.endAt > Date.now() + 5000 && room.endAtSrc === "popup")) room.needTime = true;
     if (storage.get("immediateJoin", true) && !room.isJoined &&
         room.prizeOK !== false && !joinBlocked(room, Date.now())) {
         let okS = joinFlow(room, bag);
         if (!okS && !hasBagConfirmEvidence(bag) && bagSnapS && !bagSnapS.hasBag) {
             restoreUnconfirmedBagState(room, bagSnapS);
         }
-    } else if (room.prizeOK === null || !hasUsableBagTime(room)) {
+    } else if (room.prizeOK === null || !(room.endAt > Date.now() + 5000 && room.endAtSrc === "popup")) {
         let prizeOptsS = { keepOpenForJoin: true };
         let okJ2 = judgeRoomPrize(room, bag, prizeOptsS);
         if (!okJ2 && !hasBagConfirmEvidence(bag) && bagSnapS && !bagSnapS.hasBag) {
@@ -10139,11 +10053,15 @@ function discoveryInterleaved(maxN) {
             let bag = waitBagInRoom(room);
             if (bag) {
                 lastFoundBagGlobalAt = Date.now();
-                applyDetectedBagState(room, bag);
+                // 【v30】左上角只标「有袋」，不信胶囊秒数/已参与
+                room.hasBag = true;
+                room.bagSeenAt = Date.now();
+                if (room.bagState !== "SEEN") { room.bagState = "SEEN"; room.lastSeenAt = Date.now(); }
+                if (!(room.endAt > Date.now() + 5000 && room.endAtSrc === "popup")) room.needTime = true;
                 if (storage.get("immediateJoin", true) && !room.isJoined &&
                     room.prizeOK !== false && !joinBlocked(room, Date.now())) {
                     joinFlow(room, bag);
-                } else if (room.prizeOK === null || !hasUsableBagTime(room)) {
+                } else if (room.prizeOK === null || !(room.endAt > Date.now() + 5000 && room.endAtSrc === "popup")) {
                     let prizeOptsI = { keepOpenForJoin: true };
                     let okJI = judgeRoomPrize(room, bag, prizeOptsI);
                     if (okJI && prizeOptsI.keptDetail) joinFlow(room, bag, prizeOptsI.keptDetail);
@@ -10889,13 +10807,7 @@ function mainLoop() {
             bagSnap = snapshotBagState(room);
             let confirmedNow = hasBagConfirmEvidence(bag);
             let newlySeen = applyDetectedBagState(room, bag);
-            if (newlySeen) {
-                if (bag.remainSec > 0 && hasUsableBagTime(room) && room.prizeOK !== null) {
-                    log("[" + room.name + "] 左上角直读福袋 (" + bag.src + " 剩 " + fmtSec(bag.remainSec) + ") → 暂不开窗");
-                } else {
-                    log("[" + room.name + "] 左上角检测到有袋 (" + bag.src + (bag.remainSec > 0 ? " " + fmtSec(bag.remainSec) : "") + ") → 准备开窗");
-                }
-            }
+            if (newlySeen) log("[" + room.name + "] 左上角检测到有袋 (" + bag.src + ") → 准备开窗读时间");
             else if (!confirmedNow && !(room.endAt > Date.now() + 5000 && room.endAtSrc === "popup")) {
                 log("[" + room.name + "] 扫到疑似福袋色块(" + bag.src + " x=" + Math.round(bag.x / W * 100) + "% y=" +
                     Math.round(bag.y / H * 100) + "%) → 先开窗核实（暂不标有袋）");
@@ -10959,7 +10871,7 @@ function mainLoop() {
             // 奖品/弹窗时间补齐（若本轮判完可立即报名，直接保留原弹窗交给 joinFlow，不关了重开）
             let willJoin = (!room.isJoined && !joinBlocked(room, Date.now()) &&
                 Date.now() >= (room.timeBugUntil || 0) && storage.get("immediateJoin", true));
-            if (!willJoin && (room.prizeOK === null || !hasUsableBagTime(room))) {
+            if (!willJoin && (room.prizeOK === null || room.endAt <= Date.now() + 5000 || room.endAtSrc !== "popup")) {
                 let prizeOptsM = { keepOpenForJoin: true };
                 let okJ = judgeRoomPrize(room, bag, prizeOptsM);
                 if (Date.now() < (room.timeBugUntil || 0)) {
