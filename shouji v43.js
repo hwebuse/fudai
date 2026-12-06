@@ -2,7 +2,7 @@
 
 /**
  * ============================================================================
- * 抖音福袋助手 · 全面屏手机版 Shouji v43-1.2（20:9校准 + 中券防误触 + 借鉴v1-c极速读袋/开窗/读时）
+ * 抖音福袋助手 · 全面屏手机版 Shouji v43-1.3（20:9校准 + 中券防误触 + 借鉴v1-c极速 + 修复hasUiCue作用域）
  * ============================================================================
  *
  * 基于 v43 全部实机视觉识别、雷电 1080x1920 防误触、弹窗读秒与下播脱困底座重构调度：
@@ -522,7 +522,7 @@ function initLogFile() {
     try {
         files.ensureDir("/sdcard/DeepSeekFudai/");
         logPath = "/sdcard/DeepSeekFudai/log_shouji_v43_" + todayStr() + ".log";
-        files.append(logPath, "\n===== " + new Date().toTimeString().slice(0, 8) + " 启动 Shouji-v43-1.2 =====\n");
+        files.append(logPath, "\n===== " + new Date().toTimeString().slice(0, 8) + " 启动 Shouji-v43-1.3 =====\n");
     } catch (e) {
         logPath = "";
     }
@@ -2593,13 +2593,15 @@ function ensurePopupOpen(room, bag, opts) {
                 return "OK";
             }
             let liveMarkers = hasLiveRoomMarkersInText(d.full);
+            let hasUiCue = false;
             if (!d.isFudai && !d.looksFudai) {
-                let hasUiCue = hasFudaiPopupNodeQuick() || !!findJoinButtonByBand() || !!findKnowNode() || monthPayNodeHit();
+                hasUiCue = hasFudaiPopupNodeQuick() || !!findJoinButtonByBand() || !!findKnowNode() || monthPayNodeHit();
                 if (hasUiCue || !liveMarkers || isLoadingScreen()) {
                     pauseSleepManual(240);
                     dropFrame();
                     d = readPopupDetail(bag ? bag.remainSec : 0);
                     liveMarkers = hasLiveRoomMarkersInText(d.full);
+                    hasUiCue = hasFudaiPopupNodeQuick() || !!findJoinButtonByBand() || !!findKnowNode() || monthPayNodeHit();
                 }
             }
             let stHit = trySettleResultOverlay(room, d);
